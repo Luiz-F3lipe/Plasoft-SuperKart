@@ -1,0 +1,118 @@
+# Plasoft Superkart: contexto inicial
+
+## Referência: Brasil Super Kart
+- Site: https://www.brasilsuperkart.com.br/
+- Jogo de kart 3D satírico que roda no navegador, no estilo Mario Kart, com caricaturas de políticos brasileiros.
+- Autor: leonardorib. Ele apresentou o jogo no TabNews e diz que o fez com vibecoding:
+  https://www.tabnews.com.br/leonardorib/vibecodei-um-mario-kart-com-personagens-da-politica-brasileira-tem-ate-um-banqueiro-famoso
+
+### Funcionalidades
+- Corrida offline contra bots (8 pilotos, 3 voltas)
+- Online: partida rápida ou sala privada com código para chamar os amigos
+- Todos os pilotos têm os mesmos atributos
+- HUD: posição (ex.: 8º/8), velocidade em km/h, volta, tempo, minimapa e contagem regressiva
+- Controles: W/↑ para acelerar, S/↓ para frear e dar ré, A/D para virar
+- Conteúdo pago: os candidatos são gratuitos; outros personagens e skins de kart são pagos
+
+### Stack (segundo o autor)
+- Cliente: Three.js e TypeScript. Não usa uma engine tradicional como Unity, Unreal ou Godot.
+- Multiplayer: Colyseus, num servidor da Fly.io em São Paulo
+- Contas: Supabase
+- Pagamento: Pix via Asaas
+- O autor não cita nenhuma biblioteca de física.
+
+### Código-fonte
+- Não é público: não há repositório no GitHub nem link no post.
+- O JS do cliente pode ser visto no navegador (F12), mas vem minificado. Isso não dá permissão para copiar o código.
+- O servidor (Colyseus), as contas e os pagamentos não ficam visíveis.
+
+## Direção para o Plasoft Superkart
+- Uso interno: jogo para a galera da empresa jogar junto na rede local.
+- **Personagens: funcionários da empresa, não políticos.** Por enquanto, estes 5:
+  1. Tio Cleiton
+  2. Gabriel Coelho
+  3. Zelazowki
+  4. Frantchelle
+  5. Luiz Felipe
+- Visual: caricatura 3D de cabeção, montada com geometria do Three.js a partir de fotos de referência (as fotos não vão para o repositório). Todos usam o mesmo kart; só mudam as cores e o número.
+- Todos os pilotos têm os mesmos atributos.
+- **Sem contas, login, Supabase, pagamentos (Pix/Asaas) ou conteúdo pago.** Todo o conteúdo é liberado. Basta escolher o personagem, digitar o nome e jogar.
+- Vagas vazias na corrida são preenchidas por bots.
+- Criar o jogo do zero, sem copiar código ou assets do Brasil Super Kart.
+- Stack sugerida, a mesma da referência: Three.js e TypeScript (Vite), e Colyseus para o multiplayer.
+- Para a física, avaliar Rapier ou cannon-es, ou fazer uma física arcade simples à mão.
+- Usar personagens e marcas originais.
+- Estrutura sugerida: monorepo com `client` (Vite, Three.js e TypeScript) e `server` (Colyseus).
+
+## Funcionalidades do Plasoft Superkart
+
+### Controles
+- W/↑: acelerar
+- S/↓: frear e dar ré
+- A/D (←/→): virar
+- **Q: olhar para trás.** Enquanto Q estiver pressionado, a câmera vira para trás do kart.
+- Espaço: usar item (padrão adotado na base do projeto; pode ser trocado)
+
+### Itens arremessáveis
+- O item é lançado **para frente** por padrão.
+- **Se o jogador estiver olhando para trás (Q pressionado) quando usar um item arremessável (bola de papel), o item é lançado para trás.**
+- A casca de banana sempre cai atrás do kart, sem precisar olhar para trás.
+- Implementação: no momento do uso, o cliente envia ao servidor a direção do arremesso (`forward` ou `backward`, de acordo com o estado do Q). O servidor cria o projétil com a velocidade nessa direção, partindo da frente ou da traseira do kart.
+
+## Execução: local / LAN (fase inicial)
+No começo, o projeto roda local, com o PC de um jogador sendo o host. Os amigos jogam pela rede, sem nuvem.
+
+### Como funciona
+- O PC host roda o **cliente** (Vite, porta 5173) e o **servidor Colyseus** (porta 2567).
+- Os amigos abrem `http://IP_DO_HOST:5173` no navegador, e o jogo conecta em `ws://IP_DO_HOST:2567`.
+
+### Configuração
+1. **Escutar na rede, não só no localhost:**
+   - Vite: `npx vite --host`
+   - Colyseus: `gameServer.listen(2567, "0.0.0.0");`
+2. **Cliente conectando no host certo** (nunca deixar `localhost` fixo no código):
+   ```ts
+   const client = new Client(`ws://${location.hostname}:2567`);
+   ```
+3. **Descobrir o IP do host:** `ipconfig` no Windows ("Endereço IPv4", ex.: 192.168.0.15); `ip a` ou `ifconfig` no Linux ou Mac.
+4. **Firewall:** liberar as portas 5173 e 2567. No Windows, permitir em redes privadas.
+
+### Amigos fora da mesma rede
+- Recomendado: **Tailscale** (ou Radmin VPN/ZeroTier). Todos entram na mesma rede virtual e usam o IP do Tailscale do host. Não precisa mexer no roteador.
+- Alternativa: port forwarding no roteador. Dá mais trabalho e expõe o PC.
+
+### Boas práticas de rede
+- O servidor é autoritativo: decide posições, voltas, colocação e itens.
+- Enviar atualizações de 20 a 30 vezes por segundo, com interpolação no cliente para os karts dos outros jogadores.
+
+## Status da base do projeto (07/12/2026)
+Pasta `plasoft-superkart/` (monorepo npm workspaces):
+- `shared/`: constantes, personagens, pista (spline), física arcade, itens, protocolo
+- `server/`: Colyseus 0.18 autoritativo (`RaceRoom.ts`), IA dos bots (`bot.ts`); serve `client/dist` na porta 2567
+- `client/`: Vite, Three.js e TypeScript (menu, lobby, HUD, minimapa, karts, câmera, Q olhar pra trás)
+
+Comandos: `npm install` → `npm run dev` (desenvolvimento; abrir :5173) ou `npm start` (compila e serve tudo em http://IP:2567).
+
+Testado: corrida completa com bots (3 voltas, chegada, resultado e volta ao lobby), itens arremessados para trás com Q, visão traseira, typecheck e build sem erros.
+
+Pendências:
+- ~~Limpar script de teste e adicionar `.gitignore`~~ (feito)
+- README com instruções
+- Sons, mais pistas
+- Itens: definir o que sai e o que entra
+
+## Física de batida e itens (07/12/2026)
+- Batida entre karts em `shared/src/physics.ts` (`resolveKartContact` e `collideKarts`), usada pelo servidor e pela predição do cliente.
+- Cada kart é um retângulo orientado (SAT) de 2,3 × 3,7 m, com impulso, atrito no contato e empurrão (`pushX`/`pushZ`) que some aos poucos.
+- Massas: kart parado sem acelerar fica "plantado" (quase imóvel; quem vem atrás trava). Kart no café é pesado e arremessa quem está na frente (a vítima roda e não ganha velocidade). Kart rodando é leve.
+- Itens: bola de papel, casca de banana, café, **narguilé** e **cartão do Trello**.
+  - Narguilé: fumaça por 5,5 s em todos que estão à frente de quem usou. A tela fica coberta e com neblina cinza, e os bots enxergam mal e ziguezagueiam. Chance baixa: 0% no 1º lugar, até ~7% no último.
+  - Cartão do Trello: "task" teleguiada que persegue o kart mais próximo à frente. Segue a pista e, a menos de 10 m do alvo, vai direto nele. O alvo vê o alerta "TEM UMA TASK VINDO PRA VOCÊ!". Chance de 0% no 1º lugar até ~18% no último.
+  - Ícones do HUD em `client/src/itemIcons.ts` (narguilé e cartão desenhados em SVG).
+
+## Caricaturas e kart (07/12/2026)
+- `shared/src/characters.ts`: cada piloto tem `kartColor`, `accentColor`, `number` e `look` (pele, cabelo, barba, olhos, boca, nariz, formato da cabeça, roupa e acessórios). Para adicionar alguém, basta incluir uma entrada nova.
+- `client/src/caricature.ts`: monta o boneco a partir de `look`.
+- `client/src/kartModel.ts`: kart padrão.
+- `client/src/portraits.ts`: retratos para o menu, o lobby e o HUD, renderizados a partir do modelo 3D.
+- Galeria para desenvolvimento: `http://localhost:5173/preview.html` (`?faces=1` mostra os rostos, `?view=back|side|chase`, `?spin=1`, `?only=N`).

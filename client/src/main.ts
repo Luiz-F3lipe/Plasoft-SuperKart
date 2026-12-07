@@ -1,0 +1,920 @@
+import * as THREE from "three";
+import { Client, type Room } from "@colyseus/sdk";
+import {
+  buildTrack,
+  CHARACTERS,
+  getCharacter,
+  ITEM_TUNING,
+  ITEMS,
+  MAX_RACERS,
+  LAPS,
+  MIN_LAPS,
+  MAX_LAPS,
+  DEFAULT_RACERS,
+  newKartPhysics,
+  PLASOFT_CIRCUIT,
+  SERVER_PORT,
+  SPEED_TO_KMH,
+  nearestIndex,
+  stepKart,
+  resolveKartContact,
+  EMPTY_INPUT,
+  type GameEvent,
+  type InputState,
+  type KartPhysics,
+  type KartSnap,
+  type Snapshot,
+} from "@plasoft/shared";
+import { animateSmoke, buildKart, type KartView } from "./kartModel";
+import { portrait } from "./portraits";
+import { ALL_ITEM_ICONS, itemIconHtml } from "./itemIcons";
+import { showcase } from "./showcase";
+import { buildWorld } from "./world";
+import {
+  ACTIONS,
+  captureNextKey,
+  clearPresses,
+  consumeAction,
+  getBinding,
+  keyLabel,
+  readInput,
+  resetBindings,
+  RESERVED_KEYS,
+  sameInput,
+  setBinding,
+  type Action,
+} from "./input";
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+// ------------------------------------------------------------------ cena
+
+const track = buildTrack(PLASOFT_CIRCUIT);
+const canvas = $<HTMLCanvasElement>("game");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 800);
+const world = buildWorld(scene, track);
+
+function resize() {
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+resize();
+
+// ------------------------------------------------------------------ menu
+
+const store = {
+  get(k: string) {
+    try {
+      return localStorage.getItem(k);
+    } catch {
+      return null;
+    }
+  },
+  set(k: string, v: string) {
+    try {
+      localStorage.setItem(k, v);
+    } catch {
+      /* sem armazenamento: tudo bem */
+    }
+  },
+};
+
+let selectedChar = getCharacter(store.get("psk-char") ?? "").id;
+const nameInput = $<HTMLInputElement>("name");
+nameInput.value = store.get("psk-name") ?? "";
+
+/** Grade de pilotos. `takenBy` mostra quem (outros jogadores) já está com cada piloto. */
+function renderCharacterGrid(box: HTMLElement, current: string, onPick: (id: string) => void, takenBy: Map<string, string[]> = new Map()) {
+  box.innerHTML = "";
+  for (const c of CHARACTERS) {
+    const el = document.createElement("div");
+    el.className = "char" + (c.id === current ? " selected" : "");
+    const who = takenBy.get(c.id);
+    el.innerHTML =
+      `<div class="face" style="border-color:${c.kartColor};background-color:${c.kartColor}33;background-image:url('${portrait(c.id)}')"></div><b>${c.name}</b>` +
+      (who?.length ? `<small class="taken">${escapeHtml(who.join(", "))}</small>` : "");
+    el.onclick = () => onPick(c.id);
+    box.appendChild(el);
+  }
+}
+
+function renderCharacters() {
+  renderCharacterGrid($("characters"), selectedChar, (id) => {
+    selectedChar = id;
+    if (!nameInput.value.trim() || CHARACTERS.some((o) => o.name === nameInput.value.trim())) nameInput.value = getCharacter(id).name;
+    renderCharacters();
+  });
+  showcase($("menu-showcase"), selectedChar);
+}
+renderCharacters();
+if (!nameInput.value) nameInput.value = getCharacter(selectedChar).name;
+
+// ------------------------------------------------------------------ rede
+
+let room: Room | null = null;
+let myId = "";
+const snapshots: { t: number; s: Snapshot }[] = [];
+let latest: Snapshot | null = null;
+/** Quando o último snapshot chegou (para extrapolar os outros karts na predição). */
+let latestAt = 0;
+let rtt = 20;
+let pingTimer = 0;
+let leaving = false;
+const INTERP_DELAY = 90; // ms
+
+$("join").onclick = join;
+nameInput.addEventListener("keydown", (e) => e.key === "Enter" && join());
+
+async function join() {
+  const name = nameInput.value.trim() || getCharacter(selectedChar).name;
+  store.set("psk-name", name);
+  store.set("psk-char", selectedChar);
+  $("menu-error").textContent = "Conectando…";
+  try {
+    const client = new Client(`${location.protocol}//${location.hostname}:${SERVER_PORT}`);
+    room = await client.joinOrCreate("race", { name, character: selectedChar });
+  } catch (err) {
+    console.error(err);
+    $("menu-error").textContent = `Não consegui conectar no servidor (porta ${SERVER_PORT}). Ele está rodando?`;
+    return;
+  }
+  myId = room.sessionId;
+  $("menu").classList.add("hidden");
+  $("menu-error").textContent = "";
+
+  room.onMessage("snapshot", (s: Snapshot) => {
+    snapshots.push({ t: performance.now(), s });
+    latestAt = performance.now();
+    while (snapshots.length > 30) snapshots.shift();
+    onSnapshot(s);
+  });
+  room.onMessage("event", (e: GameEvent) => onEvent(e));
+  room.onMessage("pong", (t: number) => (rtt = rtt * 0.8 + (performance.now() - t) * 0.2));
+  room.onLeave(() => {
+    room = null;
+    clearInterval(pingTimer);
+    clearRace();
+    snapshots.length = 0;
+    latest = null;
+    lastPhase = "";
+    lobbyKey = "";
+    lapsSynced = false;
+    setPaused(false);
+    showScreen("menu");
+    renderCharacters();
+    $("menu-error").textContent = leaving ? "" : "Conexão perdida com o servidor.";
+    leaving = false;
+  });
+  pingTimer = window.setInterval(() => room?.send("ping", performance.now()), 2000);
+}
+
+function leaveRoom() {
+  if (!room) return;
+  leaving = true;
+  room.leave();
+}
+document.querySelectorAll<HTMLElement>(".leave-room").forEach((b) => (b.onclick = leaveRoom));
+
+// ------------------------------------------------------------------ telas
+
+function showScreen(which: "menu" | "lobby" | "game" | "results") {
+  $("menu").classList.toggle("hidden", which !== "menu");
+  $("lobby").classList.toggle("hidden", which !== "lobby");
+  $("results").classList.toggle("hidden", which !== "results");
+  $("hud").classList.toggle("hidden", which !== "game" && which !== "results");
+}
+
+const racersSelect = $<HTMLSelectElement>("racers");
+$("start").onclick = () => room?.send("start", { racers: Number(racersSelect.value) });
+const lapsSelect = $<HTMLSelectElement>("laps");
+for (let n = MIN_LAPS; n <= MAX_LAPS; n++) lapsSelect.add(new Option(n === 1 ? "1 volta" : `${n} voltas`, String(n)));
+lapsSelect.value = store.get("psk-laps") ?? String(LAPS);
+lapsSelect.onchange = () => {
+  store.set("psk-laps", lapsSelect.value);
+  room?.send("setLaps", { laps: Number(lapsSelect.value) });
+};
+let lapsSynced = false;
+$("back-lobby").onclick = () => room?.send("backToLobby");
+$("lan-url").textContent = location.host;
+
+let lobbyKey = "";
+
+function pickInLobby(id: string) {
+  selectedChar = id;
+  store.set("psk-char", id);
+  room?.send("setCharacter", { character: id });
+  // Mostra a escolha na hora; o servidor confirma no próximo snapshot
+  lobbyKey = "";
+  if (latest) {
+    const me = latest.players.find((p) => p.id === myId);
+    if (me) me.character = id;
+    renderLobby(latest);
+  }
+}
+
+function renderLobby(s: Snapshot) {
+  const me = s.players.find((p) => p.id === myId);
+  const key = JSON.stringify(s.players);
+  if (key !== lobbyKey) {
+    lobbyKey = key;
+    $("lobby-players").innerHTML = s.players
+      .map((p) => {
+        const c = getCharacter(p.character);
+        const mine = p.id === myId;
+        return `<li class="${mine ? "me" : ""}"><span class="face-mini" style="border-color:${c.kartColor};background-color:${c.kartColor}33;background-image:url('${portrait(c.id)}')"></span>${escapeHtml(p.name)} <small>(${c.name})</small>${mine ? '<span class="you-tag">você</span>' : ""}${p.host ? '<span class="badge">anfitrião</span>' : ""}</li>`;
+      })
+      .join("");
+    const takenBy = new Map<string, string[]>();
+    for (const p of s.players) {
+      if (p.id === myId) continue;
+      takenBy.set(p.character, [...(takenBy.get(p.character) ?? []), p.name]);
+    }
+    renderCharacterGrid($("lobby-characters"), me?.character ?? selectedChar, pickInLobby, takenBy);
+    showcase($("lobby-showcase"), me?.character ?? selectedChar);
+  }
+  $("host-controls").classList.toggle("hidden", !me?.host);
+  // Anfitrião: manda a escolha salva assim que vira anfitrião; os outros só veem
+  if (me?.host && !lapsSynced) {
+    lapsSynced = true;
+    if (Number(lapsSelect.value) !== s.laps) room?.send("setLaps", { laps: Number(lapsSelect.value) });
+  } else if (!me?.host) {
+    lapsSynced = false;
+  }
+  $("lobby-laps").textContent = `Corrida de ${s.laps} ${s.laps === 1 ? "volta" : "voltas"}`;
+  $("lobby-wait").classList.toggle("hidden", !!me?.host);
+  // Opções de quantidade de karts
+  const min = Math.max(1, s.players.length);
+  if (racersSelect.dataset.min !== String(min)) {
+    const prev = Number(racersSelect.value) || DEFAULT_RACERS;
+    racersSelect.innerHTML = "";
+    for (let n = min; n <= MAX_RACERS; n++) racersSelect.add(new Option(n === min && n === s.players.length ? `${n} (sem bots)` : String(n), String(n)));
+    racersSelect.value = String(Math.max(min, Math.min(MAX_RACERS, prev)));
+    racersSelect.dataset.min = String(min);
+  }
+}
+
+function renderResults(s: Snapshot) {
+  const rows = [...s.karts]
+    .sort((a, b) => a.place - b.place)
+    .map(
+      (k) =>
+        `<tr class="${k.id === myId ? "me" : ""}"><td>${k.place}º</td><td>${escapeHtml(k.name)}${k.bot ? " 🤖" : ""}</td><td>${k.finished ? formatTime(k.finishTime) : "—"}</td></tr>`,
+    )
+    .join("");
+  const table = $("results-table");
+  if (table.innerHTML !== rows) table.innerHTML = rows;
+  $("results-timer").textContent = `Voltando ao lobby em ${Math.ceil(s.timer)}s`;
+  const me = s.players.find((p) => p.id === myId);
+  $("back-lobby").classList.toggle("hidden", !me?.host);
+}
+
+function escapeHtml(t: string) {
+  return t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
+function formatTime(t: number) {
+  const m = Math.floor(t / 60);
+  const s = t - m * 60;
+  return `${m}:${s.toFixed(2).padStart(5, "0")}`;
+}
+
+// ------------------------------------------------------------------ pausa e configurações
+
+let paused = false;
+let waitingAction: Action | null = null;
+
+function setPaused(v: boolean) {
+  paused = v;
+  $("pause").classList.toggle("hidden", !v);
+  const me = latest?.players.find((p) => p.id === myId);
+  $("pause-lobby").classList.toggle("hidden", !me?.host);
+}
+
+function settingsOpen() {
+  return !$("settings").classList.contains("hidden");
+}
+
+function openSettings() {
+  $("settings").classList.remove("hidden");
+  $("binds-msg").textContent = "Clique numa tecla para trocar. Movimento é fixo.";
+  renderBinds();
+}
+
+function closeSettings() {
+  waitingAction = null;
+  captureNextKey(null);
+  $("settings").classList.add("hidden");
+  renderControlsHint();
+}
+
+function renderBinds() {
+  const body = $("binds-actions");
+  body.innerHTML = "";
+  for (const a of ACTIONS) {
+    const tr = document.createElement("tr");
+    const btn = document.createElement("button");
+    btn.className = "bind-btn" + (waitingAction === a.id ? " waiting" : "");
+    btn.textContent = waitingAction === a.id ? "Pressione…" : keyLabel(getBinding(a.id));
+    btn.onclick = () => startRebind(a.id);
+    tr.innerHTML = `<td>${a.label}</td><td></td>`;
+    tr.lastElementChild!.appendChild(btn);
+    body.appendChild(tr);
+  }
+}
+
+function startRebind(a: Action) {
+  waitingAction = a;
+  $("binds-msg").textContent = "Pressione a nova tecla (Esc cancela).";
+  renderBinds();
+  captureNextKey((code) => {
+    waitingAction = null;
+    if (code === "Escape") {
+      $("binds-msg").textContent = "Cancelado.";
+    } else if (RESERVED_KEYS.has(code)) {
+      $("binds-msg").textContent = `${keyLabel(code)} é tecla de movimento e não pode ser usada.`;
+    } else {
+      const before = ACTIONS.find((x) => x.id !== a && getBinding(x.id) === code);
+      setBinding(a, code);
+      $("binds-msg").textContent = before
+        ? `Trocado: "${before.label}" agora usa ${keyLabel(getBinding(before.id))}.`
+        : "Salvo!";
+    }
+    clearPresses();
+    renderBinds();
+  });
+}
+
+function renderControlsHint() {
+  const k = (a: Action) => `<kbd>${escapeHtml(keyLabel(getBinding(a)))}</kbd>`;
+  $("controls-actions").innerHTML = `${k("item")} item · ${k("lookBack")} olhar pra trás · <kbd>Esc</kbd> pausa`;
+}
+renderControlsHint();
+
+document.querySelectorAll<HTMLElement>(".open-settings").forEach((b) => (b.onclick = openSettings));
+$("settings-close").onclick = closeSettings;
+$("binds-reset").onclick = () => {
+  resetBindings();
+  $("binds-msg").textContent = "Teclas padrão restauradas.";
+  renderBinds();
+};
+$("pause-resume").onclick = () => setPaused(false);
+$("pause-lobby").onclick = () => {
+  room?.send("backToLobby");
+  setPaused(false);
+};
+
+window.addEventListener("keydown", (e) => {
+  if (e.code !== "Escape" || e.repeat) return;
+  if (settingsOpen()) return closeSettings();
+  if (room && latest && (latest.phase === "countdown" || latest.phase === "racing")) setPaused(!paused);
+});
+
+// ------------------------------------------------------------------ estado do jogo
+
+const kartViews = new Map<string, KartView>();
+const objectViews = new Map<number, THREE.Object3D>();
+let local: KartPhysics | null = null;
+let lastPhase = "";
+let lastSentInput: InputState = { ...EMPTY_INPUT };
+let lastInputSent = 0;
+let bannerUntil = 0;
+/** Tremida da câmera depois de uma batida forte (0..1). */
+let shake = 0;
+/** Nível da fumaça na minha tela (0..1, suavizado). */
+let smokeLevel = 0;
+const baseFog = { color: new THREE.Color(), near: 0, far: 0, bg: new THREE.Color() };
+const smokeColor = new THREE.Color("#9a9a9a");
+
+function myKart(s: Snapshot | null) {
+  return s?.karts.find((k) => k.id === myId);
+}
+
+function onSnapshot(s: Snapshot) {
+  latest = s;
+
+  // Troca de fase
+  if (s.phase !== lastPhase) {
+    if (s.phase === "lobby") {
+      showScreen("lobby");
+      setPaused(false);
+      lobbyKey = "";
+      clearRace();
+    } else if (s.phase === "countdown" || s.phase === "racing") {
+      showScreen("game");
+    } else if (s.phase === "results") {
+      showScreen("results");
+      setPaused(false);
+    }
+    if (s.phase === "racing" && lastPhase === "countdown") banner("VAI!", 1000);
+    lastPhase = s.phase;
+  }
+  if (s.phase === "lobby") renderLobby(s);
+  if (s.phase === "results") renderResults(s);
+
+  syncKartViews(s);
+
+  // Correção suave da predição do meu kart
+  const mine = myKart(s);
+  if (!mine) {
+    local = null;
+    return;
+  }
+  if (!local || s.phase === "countdown") {
+    local = newKartPhysics(mine.x, mine.z, mine.heading, nearestIndex(track, mine.x, mine.z));
+    return;
+  }
+  const lead = (rtt / 2 + 1000 / 60) / 1000;
+  const ex = mine.x + (Math.sin(mine.heading) * mine.speed + mine.pushX) * lead;
+  const ez = mine.z + (Math.cos(mine.heading) * mine.speed + mine.pushZ) * lead;
+  const err = Math.hypot(local.x - ex, local.z - ez);
+  if (err > 6) {
+    local.x = ex;
+    local.z = ez;
+    local.heading = mine.heading;
+    local.speed = mine.speed;
+    local.trackIndex = nearestIndex(track, ex, ez);
+  } else {
+    local.x += (ex - local.x) * 0.15;
+    local.z += (ez - local.z) * 0.15;
+    local.heading += wrapAngle(mine.heading - local.heading) * 0.15;
+    local.speed += (mine.speed - local.speed) * 0.1;
+  }
+  if (mine.spin > local.spin + 0.15) {
+    local.spin = mine.spin;
+    local.speed = mine.speed;
+  }
+  if (mine.boost > local.boost + 0.15) local.boost = mine.boost;
+  // Levou um empurrão no servidor que a predição não viu (ex.: alguém no café bateu em mim)
+  if (Math.hypot(mine.pushX, mine.pushZ) > Math.hypot(local.pushX, local.pushZ) + 2) {
+    local.pushX = mine.pushX;
+    local.pushZ = mine.pushZ;
+    if (mine.speed < local.speed - 3) local.speed = mine.speed;
+  }
+}
+
+/**
+ * Predição das batidas: os outros karts viram obstáculos na posição estimada
+ * "de agora" no servidor (último snapshot + extrapolação). Quem está parado
+ * fica exatamente onde está, então travar atrás de alguém parado bate certinho.
+ */
+function predictContacts(me: KartPhysics, s: Snapshot, now: number) {
+  const lead = Math.min(0.25, (now - latestAt) / 1000 + rtt / 1000);
+  for (const k of s.karts) {
+    if (k.id === myId || k.finished) continue;
+    const vx = Math.sin(k.heading) * k.speed + k.pushX;
+    const vz = Math.cos(k.heading) * k.speed + k.pushZ;
+    const other: KartPhysics = {
+      x: k.x + vx * lead,
+      z: k.z + vz * lead,
+      heading: k.heading,
+      speed: k.speed,
+      trackIndex: 0,
+      spin: k.spin,
+      boost: k.boost,
+      offroad: false,
+      pushX: k.pushX,
+      pushZ: k.pushZ,
+      drive: k.drive,
+    };
+    resolveKartContact(me, other, false);
+  }
+}
+
+function clearRace() {
+  for (const v of kartViews.values()) scene.remove(v.root);
+  kartViews.clear();
+  for (const o of objectViews.values()) scene.remove(o);
+  objectViews.clear();
+  local = null;
+}
+
+function syncKartViews(s: Snapshot) {
+  const ids = new Set(s.karts.map((k) => k.id));
+  for (const [id, v] of kartViews) {
+    if (!ids.has(id)) {
+      scene.remove(v.root);
+      kartViews.delete(id);
+    }
+  }
+  for (const k of s.karts) {
+    if (!kartViews.has(k.id)) {
+      const v = buildKart(k.character, k.name, k.bot);
+      v.root.position.set(k.x, 0, k.z);
+      v.root.rotation.y = k.heading;
+      if (k.id === myId) v.nameTag.visible = false;
+      scene.add(v.root);
+      kartViews.set(k.id, v);
+    }
+  }
+}
+
+function onEvent(e: GameEvent) {
+  if (e.kartId !== myId) return;
+  const s = latest;
+  const mine = myKart(s);
+  if (e.type === "hit") banner(e.item === "trello" ? "📋 Recebeu uma task! 💥" : "Ai! 💥", 1000);
+  if (e.type === "use" && e.item === "trello") {
+    const t = s?.karts.find((k) => k.id === e.targetId);
+    banner(t ? `📋 Task atribuída para ${t.name}!` : "📋 Task sem responsável…", 1400);
+  }
+  if (e.type === "bump") {
+    shake = Math.min(1, Math.max(shake, (e.count ?? 10) / 25));
+    const other = s?.karts.find((k) => k.id === e.byId);
+    if (other && other.boost > 0 && mine && mine.boost <= 0) banner(`☕💥 ${other.name} passou por cima!`, 1100);
+  }
+  if (e.type === "smoke") {
+    const by = s?.karts.find((k) => k.id === e.byId);
+    banner(`💨 ${by ? by.name : "Alguém"} fumou narguilé!`, 1600);
+  }
+  if (e.type === "use" && e.item === "narguile") {
+    banner(e.count ? `💨 Você fumou narguilé! Fumaça em ${e.count} piloto${e.count > 1 ? "s" : ""}` : "💨 Você fumou narguilé… sozinho", 1600);
+  }
+  if (e.type === "lap" && mine && s) banner(mine.lap + 1 >= s.laps ? "ÚLTIMA VOLTA!" : `Volta ${mine.lap + 1}`, 1400);
+  if (e.type === "finish") setTimeout(() => {
+    const k = myKart(latest);
+    banner(k ? `Chegou em ${k.place}º! 🏁` : "Chegou! 🏁", 3000);
+  }, 50);
+}
+
+function banner(text: string, ms: number) {
+  $("hud-banner").textContent = text;
+  bannerUntil = performance.now() + ms;
+}
+
+// ------------------------------------------------------------------ interpolação
+
+function wrapAngle(a: number) {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+function interpolatedKart(id: string, renderT: number): KartSnap | null {
+  let a: { t: number; s: Snapshot } | null = null;
+  let b: { t: number; s: Snapshot } | null = null;
+  for (let i = snapshots.length - 1; i >= 0; i--) {
+    if (snapshots[i].t <= renderT) {
+      a = snapshots[i];
+      b = snapshots[i + 1] ?? null;
+      break;
+    }
+  }
+  if (!a) a = snapshots[0];
+  const ka = a?.s.karts.find((k) => k.id === id);
+  if (!ka) return null;
+  const kb = b?.s.karts.find((k) => k.id === id);
+  if (!b || !kb) return ka;
+  const f = Math.min(1, Math.max(0, (renderT - a.t) / (b.t - a.t || 1)));
+  return {
+    ...kb,
+    x: ka.x + (kb.x - ka.x) * f,
+    z: ka.z + (kb.z - ka.z) * f,
+    heading: ka.heading + wrapAngle(kb.heading - ka.heading) * f,
+    speed: ka.speed + (kb.speed - ka.speed) * f,
+  };
+}
+
+// ------------------------------------------------------------------ itens no mundo
+
+/** Textura do cartão de task (desenhada no canvas, frente e verso iguais). */
+let taskTexture: THREE.CanvasTexture | null = null;
+function getTaskTexture() {
+  if (taskTexture) return taskTexture;
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 192;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#1868db";
+  g.beginPath();
+  g.roundRect(0, 0, 256, 192, 22);
+  g.fill();
+  g.fillStyle = "#ffffff";
+  g.beginPath();
+  g.roundRect(14, 14, 228, 164, 14);
+  g.fill();
+  g.fillStyle = "#22a06b";
+  g.beginPath();
+  g.roundRect(34, 32, 64, 20, 10);
+  g.fill();
+  g.fillStyle = "#e2b203";
+  g.beginPath();
+  g.roundRect(106, 32, 50, 20, 10);
+  g.fill();
+  g.fillStyle = "#172b4d";
+  g.font = "bold 30px Trebuchet MS, sans-serif";
+  g.fillText("TASK URGENTE", 34, 92);
+  g.fillStyle = "#8590a2";
+  g.fillRect(34, 108, 150, 10);
+  g.fillRect(34, 128, 110, 10);
+  g.strokeStyle = "#22a06b";
+  g.lineWidth = 5;
+  g.strokeRect(34, 146, 20, 20);
+  g.beginPath();
+  g.moveTo(38, 156);
+  g.lineTo(44, 162);
+  g.lineTo(52, 150);
+  g.stroke();
+  taskTexture = new THREE.CanvasTexture(c);
+  taskTexture.colorSpace = THREE.SRGBColorSpace;
+  return taskTexture;
+}
+
+function objectMesh(type: "bola" | "banana" | "trello") {
+  if (type === "trello") {
+    const g = new THREE.Group();
+    const card = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.9, 1.42),
+      new THREE.MeshStandardMaterial({ map: getTaskTexture(), side: THREE.DoubleSide, roughness: 0.5, emissive: "#1868db", emissiveIntensity: 0.25 }),
+    );
+    card.castShadow = true;
+    card.name = "card";
+    g.add(card);
+    // Rastro brilhante para dar para ver o cartão vindo de longe
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 8), new THREE.MeshBasicMaterial({ color: "#7fb2ff", transparent: true, opacity: 0.45 }));
+    glow.scale.set(1.6, 0.4, 1.6);
+    glow.position.y = -0.95;
+    g.add(glow);
+    return g;
+  }
+  if (type === "bola") {
+    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.7, 0), new THREE.MeshStandardMaterial({ color: "#f4f4f0", flatShading: true }));
+    m.castShadow = true;
+    return m;
+  }
+  const g = new THREE.Group();
+  const peel = new THREE.MeshStandardMaterial({ color: "#ffd60a", flatShading: true });
+  for (let i = 0; i < 3; i++) {
+    const p = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.18, 5, 8, Math.PI), peel);
+    p.rotation.y = (i / 3) * Math.PI * 2;
+    p.rotation.x = Math.PI / 2 + 0.6;
+    p.position.y = 0.2;
+    g.add(p);
+  }
+  const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.4, 5), new THREE.MeshStandardMaterial({ color: "#5c4400" }));
+  tip.position.y = 0.6;
+  g.add(tip);
+  return g;
+}
+
+function syncObjects(s: Snapshot, time: number) {
+  const ids = new Set(s.objects.map((o) => o.id));
+  for (const [id, m] of objectViews) {
+    if (!ids.has(id)) {
+      scene.remove(m);
+      objectViews.delete(id);
+    }
+  }
+  for (const o of s.objects) {
+    let m = objectViews.get(o.id);
+    if (!m) {
+      m = objectMesh(o.type);
+      m.position.set(o.x, 0, o.z);
+      scene.add(m);
+      objectViews.set(o.id, m);
+    }
+    m.position.x += (o.x - m.position.x) * 0.5;
+    m.position.z += (o.z - m.position.z) * 0.5;
+    if (o.type === "trello") {
+      m.position.y = 1.4 + Math.sin(time * 6 + o.id) * 0.15;
+      const card = m.getObjectByName("card");
+      if (card) card.rotation.y = time * 9;
+    } else if (o.type === "bola") {
+      m.position.y = 0.7 + Math.abs(Math.sin(time * 10)) * 0.4;
+      m.rotation.x += 0.3;
+    }
+  }
+}
+
+// ------------------------------------------------------------------ HUD
+
+const minimap = $<HTMLCanvasElement>("minimap");
+const mm = minimap.getContext("2d")!;
+const xs = track.points.map((p) => p.x);
+const zs = track.points.map((p) => p.z);
+const mmMin = { x: Math.min(...xs), z: Math.min(...zs) };
+const mmSpan = Math.max(Math.max(...xs) - mmMin.x, Math.max(...zs) - mmMin.z);
+const mmScale = 180 / mmSpan;
+const mmOff = { x: (220 - (Math.max(...xs) - mmMin.x) * mmScale) / 2, z: (220 - (Math.max(...zs) - mmMin.z) * mmScale) / 2 };
+const toMM = (x: number, z: number) => [mmOff.x + (x - mmMin.x) * mmScale, mmOff.z + (z - mmMin.z) * mmScale];
+
+function drawMinimap(karts: { x: number; z: number; character: string; me: boolean }[]) {
+  mm.clearRect(0, 0, 220, 220);
+  mm.lineJoin = "round";
+  mm.beginPath();
+  track.points.forEach((p, i) => {
+    const [x, y] = toMM(p.x, p.z);
+    if (i) mm.lineTo(x, y);
+    else mm.moveTo(x, y);
+  });
+  mm.closePath();
+  mm.strokeStyle = "#ddd";
+  mm.lineWidth = 12;
+  mm.stroke();
+  mm.strokeStyle = "#555";
+  mm.lineWidth = 8;
+  mm.stroke();
+  const [sx, sy] = toMM(track.points[0].x, track.points[0].z);
+  mm.fillStyle = "#fff";
+  mm.fillRect(sx - 6, sy - 2, 12, 4);
+  for (const k of [...karts].sort((a, b) => Number(a.me) - Number(b.me))) {
+    const [x, y] = toMM(k.x, k.z);
+    mm.beginPath();
+    mm.arc(x, y, k.me ? 7 : 5, 0, Math.PI * 2);
+    mm.fillStyle = getCharacter(k.character).kartColor;
+    mm.fill();
+    mm.lineWidth = k.me ? 3 : 1.5;
+    mm.strokeStyle = k.me ? "#fff" : "#111";
+    mm.stroke();
+  }
+}
+
+
+function updateHud(s: Snapshot, mine: KartSnap | undefined, speed: number, lookBack: boolean, now: number) {
+  const spectating = !mine && s.phase !== "lobby";
+  $("spectating").classList.toggle("hidden", !spectating);
+  const k = mine ?? [...s.karts].sort((a, b) => a.place - b.place)[0];
+  if (!k) return;
+  const ch = getCharacter(k.character);
+  $("hud-place").textContent = `${k.place}º`;
+  $("hud-of").textContent = `/${s.karts.length}`;
+  $("hud-speed").textContent = String(Math.round(Math.abs(speed) * SPEED_TO_KMH));
+  $("hud-lap").textContent = k.finished ? "Chegada!" : `Volta ${k.lap}/${s.laps}`;
+  $("hud-time").textContent = formatTime(k.finished ? k.finishTime : s.raceTime);
+  const slot = $("hud-item");
+  slot.classList.toggle("rolling", k.rolling > 0);
+  const icon = k.rolling > 0 ? ALL_ITEM_ICONS[Math.floor(now / 90) % ALL_ITEM_ICONS.length] : k.item ? itemIconHtml(k.item) : "";
+  if (slot.dataset.icon !== icon) {
+    slot.dataset.icon = icon;
+    slot.innerHTML = icon;
+  }
+  // Alerta: tem um cartão de task me perseguindo
+  $("hud-warning").classList.toggle("hidden", !mine || !s.objects.some((o) => o.type === "trello" && o.target === mine.id));
+  slot.title = k.item ? ITEMS[k.item].name : "";
+  $("hud-lookback").classList.toggle("hidden", !lookBack);
+  $("hud-name").textContent = k.name;
+  $("hud-name").style.background = ch.kartColor;
+  const avatar = $("hud-avatar");
+  if (avatar.dataset.char !== ch.id) {
+    avatar.dataset.char = ch.id;
+    avatar.style.backgroundColor = ch.kartColor;
+    avatar.style.backgroundImage = `url('${portrait(ch.id)}')`;
+  }
+
+  let cd = "";
+  if (s.phase === "countdown") cd = String(Math.max(1, Math.floor(s.timer)));
+  $("hud-countdown").textContent = cd;
+  $("hud-banner").style.display = now < bannerUntil ? "block" : "none";
+}
+
+// ------------------------------------------------------------------ fumaça do narguilé
+
+/** Cortina de fumaça na minha tela: puffs por cima + neblina cinza fechando a pista. */
+function updateSmokeScreen(remaining: number, dt: number) {
+  const target = Math.min(1, remaining / 0.8); // some suave no finalzinho
+  smokeLevel += (target - smokeLevel) * Math.min(1, dt * (target > smokeLevel ? 6 : 2));
+  if (smokeLevel < 0.002) smokeLevel = 0;
+  $("smoke").style.opacity = String(smokeLevel * 0.9);
+
+  const fog = scene.fog as THREE.Fog | null;
+  if (!fog) return;
+  if (!baseFog.far) {
+    baseFog.color.copy(fog.color);
+    baseFog.near = fog.near;
+    baseFog.far = fog.far;
+    if (scene.background instanceof THREE.Color) baseFog.bg.copy(scene.background);
+  }
+  const l = smokeLevel;
+  fog.near = THREE.MathUtils.lerp(baseFog.near, 1, l);
+  fog.far = THREE.MathUtils.lerp(baseFog.far, 14, l);
+  fog.color.copy(baseFog.color).lerp(smokeColor, l);
+  if (scene.background instanceof THREE.Color) scene.background.copy(baseFog.bg).lerp(smokeColor, l);
+}
+
+// ------------------------------------------------------------------ loop
+
+const camPos = new THREE.Vector3(0, 10, 60);
+const camLook = new THREE.Vector3();
+let lastFrame = performance.now();
+let elapsed = 0;
+
+function frame() {
+  const now = performance.now();
+  const dt = Math.min(0.05, (now - lastFrame) / 1000);
+  lastFrame = now;
+  elapsed += dt;
+  const s = latest;
+  // Pausado ou mexendo nas teclas: o kart solta tudo
+  const blocked = paused || settingsOpen();
+  const input = blocked ? { ...EMPTY_INPUT } : readInput();
+  if (blocked) clearPresses();
+
+  if (room && s && s.phase !== "lobby") {
+    const mine = myKart(s);
+
+    // Envia o input quando muda (e de tempos em tempos, por garantia)
+    if (mine && (!sameInput(input, lastSentInput) || now - lastInputSent > 150)) {
+      room.send("input", input);
+      lastSentInput = input;
+      lastInputSent = now;
+    }
+    // Item: olhando para trás, o arremesso vai para trás
+    if (consumeAction("item") && mine && s.phase === "racing") {
+      room.send("useItem", { backward: input.lookBack });
+      if (mine.item === "cafe" && local && mine.rolling <= 0) local.boost = ITEM_TUNING.boostTime;
+    }
+
+    // Predição do meu kart
+    if (local && mine && s.phase === "racing" && !mine.finished) {
+      stepKart(local, input, dt, track);
+      predictContacts(local, s, now);
+    }
+
+    // Posiciona os karts
+    const renderT = now - INTERP_DELAY;
+    const mmKarts: { x: number; z: number; character: string; me: boolean }[] = [];
+    for (const [id, view] of kartViews) {
+      let x: number, z: number, heading: number, speed: number, spin: number, boost: number, steer: number, smoke: number;
+      const isMe = id === myId && local && !mine?.finished;
+      if (isMe && local) {
+        ({ x, z, heading, speed, spin, boost } = local);
+        steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+        smoke = mine?.smoke ?? 0;
+      } else {
+        const k = interpolatedKart(id, renderT);
+        if (!k) continue;
+        ({ x, z, heading, speed, spin, boost, smoke } = k);
+        steer = 0;
+      }
+      view.root.position.set(x, 0, z);
+      view.root.rotation.y = heading;
+      view.body.rotation.y = spin > 0 ? spin * 14 : 0;
+      view.body.position.y = Math.sin(elapsed * 30) * 0.02 * Math.min(1, Math.abs(speed) / 10);
+      for (const w of view.wheels) w.rotation.x += (speed * dt) / 0.42;
+      for (const fw of view.frontWheels) fw.rotation.y += (steer * 0.4 - fw.rotation.y) * 0.3;
+      view.boostFlame.visible = boost > 0;
+      if (boost > 0) view.boostFlame.scale.setScalar(0.8 + Math.random() * 0.5);
+      view.smokeCloud.visible = smoke > 0;
+      if (smoke > 0) animateSmoke(view.smokeCloud, elapsed, Math.min(1, smoke / 0.8));
+      mmKarts.push({ x, z, character: kartViews.has(id) ? s.karts.find((k) => k.id === id)?.character ?? "" : "", me: id === myId });
+    }
+
+    // Câmera: atrás do kart; com Q, à frente olhando para trás
+    const target = mine ? kartViews.get(myId) : kartViews.get([...s.karts].sort((a, b) => a.place - b.place)[0]?.id ?? "");
+    if (target) {
+      const h = target.root.rotation.y;
+      const fx = Math.sin(h);
+      const fz = Math.cos(h);
+      const p = target.root.position;
+      const back = input.lookBack && !!mine;
+      // Olhando para trás: câmera no próprio kart (escondido), como um retrovisor
+      target.root.visible = !back;
+      const desired = back
+        ? new THREE.Vector3(p.x + fx * 0.5, 2.6, p.z + fz * 0.5)
+        : new THREE.Vector3(p.x - fx * 7.5, 3.4, p.z - fz * 7.5);
+      const look = back
+        ? new THREE.Vector3(p.x - fx * 12, 1.4, p.z - fz * 12)
+        : new THREE.Vector3(p.x + fx * 4, 1.3, p.z + fz * 4);
+      const snap = back !== (camera.userData.back ?? false);
+      camera.userData.back = back;
+      camPos.lerp(desired, snap || back ? 1 : 1 - Math.pow(0.0005, dt));
+      camLook.lerp(look, snap || back ? 1 : 1 - Math.pow(0.00001, dt));
+      camera.position.copy(camPos);
+      camera.lookAt(camLook);
+      if (shake > 0.01) {
+        camera.position.x += (Math.random() - 0.5) * shake * 0.6;
+        camera.position.y += (Math.random() - 0.5) * shake * 0.4;
+        camera.rotation.z += (Math.random() - 0.5) * shake * 0.05;
+      }
+      const sp = isFinite(local?.speed ?? NaN) && mine ? local!.speed : 0;
+      camera.fov += (70 + (local && local.boost > 0 ? 10 : 0) + Math.abs(sp) * 0.15 - camera.fov) * 0.1;
+      camera.updateProjectionMatrix();
+    }
+
+    shake = Math.max(0, shake - dt * 2.5);
+    updateSmokeScreen(mine?.smoke ?? 0, dt);
+
+    syncObjects(s, elapsed);
+    drawMinimap(mmKarts);
+    updateHud(s, mine, mine && local ? local.speed : 0, input.lookBack && !!mine, now);
+  } else {
+    // Menu/lobby: câmera passeando pela pista
+    clearPresses();
+    if (smokeLevel > 0) updateSmokeScreen(0, 1);
+    const i = Math.floor((elapsed * 12) / track.step) % track.points.length;
+    const p = track.points[i];
+    const t = track.tangents[i];
+    camera.position.set(p.x - t.x * 18 + t.z * 10, 9, p.z - t.z * 18 - t.x * 10);
+    camera.lookAt(p.x + t.x * 10, 1, p.z + t.z * 10);
+  }
+
+  world.update(elapsed, s?.boxes ?? []);
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);

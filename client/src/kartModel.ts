@@ -1,0 +1,257 @@
+/**
+ * Kart padrão (o mesmo modelo para todos; só mudam as cores e o número)
+ * + piloto caricato de client/src/caricature.ts.
+ */
+import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { getCharacter, type CharacterDef } from "@plasoft/shared";
+import { buildDriver } from "./caricature";
+
+export interface KartView {
+  root: THREE.Group;
+  /** Parte que gira quando o kart é atingido. */
+  body: THREE.Group;
+  wheels: THREE.Mesh[];
+  frontWheels: THREE.Group[];
+  boostFlame: THREE.Object3D;
+  /** Nuvem do narguilé em volta da cabeça (visível para todo mundo). */
+  smokeCloud: THREE.Group;
+  nameTag: THREE.Sprite;
+}
+
+const SMOKE_GEO = new THREE.IcosahedronGeometry(1, 1);
+
+function buildSmokeCloud() {
+  const g = new THREE.Group();
+  for (let i = 0; i < 9; i++) {
+    const m = new THREE.Mesh(
+      SMOKE_GEO,
+      new THREE.MeshStandardMaterial({ color: i % 3 ? "#d9d9d9" : "#bdbdbd", transparent: true, opacity: 0.75, roughness: 1, depthWrite: false }),
+    );
+    const a = (i / 9) * Math.PI * 2;
+    m.userData = { a, r: 0.9 + (i % 3) * 0.35, y: 2.2 + (i % 4) * 0.35, s: 0.55 + (i % 3) * 0.2, sp: 0.8 + (i % 5) * 0.25 };
+    g.add(m);
+  }
+  g.visible = false;
+  return g;
+}
+
+/** Anima a nuvem (chamar todo frame quando visível). */
+export function animateSmoke(cloud: THREE.Group, t: number, amount: number) {
+  cloud.children.forEach((m, i) => {
+    const d = m.userData as { a: number; r: number; y: number; s: number; sp: number };
+    const a = d.a + t * d.sp * 0.6;
+    const breathe = 1 + Math.sin(t * d.sp * 2 + i) * 0.18;
+    m.position.set(Math.cos(a) * d.r, d.y + Math.sin(t * d.sp + i) * 0.25, Math.sin(a) * d.r);
+    m.scale.setScalar(d.s * breathe * (0.4 + 0.6 * amount));
+    ((m as THREE.Mesh).material as THREE.MeshStandardMaterial).opacity = 0.75 * amount;
+  });
+}
+
+// Geometrias compartilhadas entre todos os karts
+const GEO = {
+  tireFront: new THREE.CylinderGeometry(0.4, 0.4, 0.42, 18).rotateZ(Math.PI / 2),
+  tireRear: new THREE.CylinderGeometry(0.46, 0.46, 0.55, 18).rotateZ(Math.PI / 2),
+  hubFront: new THREE.CylinderGeometry(0.2, 0.2, 0.44, 10).rotateZ(Math.PI / 2),
+  hubRear: new THREE.CylinderGeometry(0.23, 0.23, 0.57, 10).rotateZ(Math.PI / 2),
+  exhaust: new THREE.CylinderGeometry(0.09, 0.11, 0.6, 10).rotateX(Math.PI / 2),
+  flame: new THREE.ConeGeometry(0.16, 1.0, 8).rotateX(-Math.PI / 2),
+};
+
+function rbox(w: number, h: number, d: number, r: number, m: THREE.Material, x = 0, y = 0, z = 0) {
+  const o = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, r), m);
+  o.position.set(x, y, z);
+  o.castShadow = true;
+  return o;
+}
+
+function numberTexture(n: number, color: string) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#ffffff";
+  g.beginPath();
+  g.arc(64, 64, 60, 0, Math.PI * 2);
+  g.fill();
+  g.lineWidth = 8;
+  g.strokeStyle = color;
+  g.stroke();
+  g.fillStyle = "#111";
+  g.font = "900 84px Trebuchet MS, sans-serif";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(String(n), 64, 70);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+export function makeNameTag(text: string, bg: string, bot: boolean): THREE.Sprite {
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 128;
+  const g = c.getContext("2d")!;
+  g.font = "bold 54px Trebuchet MS, sans-serif";
+  const w = Math.min(500, g.measureText(text).width + 50);
+  const x = (512 - w) / 2;
+  g.fillStyle = bg;
+  g.beginPath();
+  g.roundRect(x, 50, w, 70, 26);
+  g.fill();
+  g.lineWidth = 5;
+  g.strokeStyle = "#111";
+  g.stroke();
+  g.fillStyle = "#fff";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(text, 256, 87);
+  if (bot) {
+    g.fillStyle = "#111";
+    g.beginPath();
+    g.roundRect(216, 6, 80, 40, 10);
+    g.fill();
+    g.fillStyle = "#fff";
+    g.font = "bold 30px Trebuchet MS, sans-serif";
+    g.fillText("BOT", 256, 27);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: true, transparent: true }));
+  sprite.scale.set(4, 1, 1);
+  return sprite;
+}
+
+/** Posição do piloto no kart e escala do boneco. */
+export const DRIVER_SEAT = new THREE.Vector3(0, 0.62, -0.45);
+export const DRIVER_SCALE = 0.85;
+
+/** Só o kart (sem piloto). */
+export function buildKartBody(ch: CharacterDef) {
+  const body = new THREE.Group();
+  const paint = new THREE.MeshStandardMaterial({ color: ch.kartColor, roughness: 0.35, metalness: 0.15 });
+  const accent = new THREE.MeshStandardMaterial({ color: ch.accentColor, roughness: 0.4, metalness: 0.1 });
+  const dark = new THREE.MeshStandardMaterial({ color: "#1c1c1f", roughness: 0.8 });
+  const rubber = new THREE.MeshStandardMaterial({ color: "#151515", roughness: 0.95 });
+  const chrome = new THREE.MeshStandardMaterial({ color: "#c9ced6", roughness: 0.2, metalness: 0.9 });
+
+  // Assoalho e chassi
+  body.add(rbox(1.5, 0.16, 3.0, 0.06, dark, 0, 0.3, 0));
+  body.add(rbox(1.25, 0.34, 2.0, 0.14, paint, 0, 0.5, 0.15)); // banheira
+  // Bico
+  const nose = rbox(1.1, 0.32, 1.0, 0.15, paint, 0, 0.52, 1.35);
+  nose.rotation.x = 0.12;
+  body.add(nose);
+  body.add(rbox(0.32, 0.05, 1.7, 0.02, accent, 0, 0.69, 0.75)); // faixa central
+  // Placa com o número
+  const plate = new THREE.Mesh(new THREE.CircleGeometry(0.26, 24), new THREE.MeshStandardMaterial({ map: numberTexture(ch.number, ch.kartColor), roughness: 0.5 }));
+  plate.position.set(0, 0.66, 1.86);
+  plate.rotation.x = -0.35;
+  body.add(plate);
+  // Para-choque dianteiro
+  body.add(rbox(1.9, 0.18, 0.28, 0.08, accent, 0, 0.36, 1.82));
+  // Laterais (side pods)
+  for (const s of [-1, 1]) {
+    body.add(rbox(0.42, 0.34, 1.6, 0.14, paint, 0.85 * s, 0.46, -0.05));
+    body.add(rbox(0.44, 0.06, 1.2, 0.03, accent, 0.85 * s, 0.64, -0.05));
+  }
+  // Banco
+  body.add(rbox(0.85, 0.2, 0.7, 0.08, dark, 0, 0.72, -0.4));
+  const back = rbox(0.85, 0.75, 0.18, 0.08, dark, 0, 1.0, -0.82);
+  back.rotation.x = -0.18;
+  body.add(back);
+  // Coluna e volante
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.7, 6), dark);
+  column.position.set(0, 0.85, 0.75);
+  column.rotation.x = 0.9;
+  body.add(column);
+  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.05, 8, 18), dark);
+  wheel.position.set(0, 1.06, 0.5);
+  wheel.rotation.x = -0.75;
+  body.add(wheel);
+  const wheelCenter = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.05, 10), accent);
+  wheelCenter.position.copy(wheel.position);
+  wheelCenter.rotation.x = Math.PI / 2 - 0.75;
+  body.add(wheelCenter);
+  // Motor e escapamentos
+  body.add(rbox(0.7, 0.4, 0.55, 0.08, chrome, 0, 0.62, -1.25));
+  body.add(rbox(0.5, 0.18, 0.4, 0.06, dark, 0, 0.88, -1.25));
+  const exhausts: THREE.Vector3[] = [];
+  for (const s of [-1, 1]) {
+    const ex = new THREE.Mesh(GEO.exhaust, chrome);
+    ex.position.set(0.28 * s, 0.62, -1.62);
+    ex.rotation.x = -0.25;
+    body.add(ex);
+    exhausts.push(new THREE.Vector3(0.28 * s, 0.68, -2.05));
+  }
+  // Para-choque traseiro
+  body.add(rbox(1.7, 0.18, 0.25, 0.08, accent, 0, 0.36, -1.62));
+  // Aerofólio
+  for (const s of [-1, 1]) body.add(rbox(0.08, 0.5, 0.18, 0.03, dark, 0.55 * s, 1.0, -1.55));
+  body.add(rbox(1.9, 0.08, 0.45, 0.04, accent, 0, 1.27, -1.6));
+  for (const s of [-1, 1]) body.add(rbox(0.07, 0.3, 0.5, 0.03, paint, 0.95 * s, 1.27, -1.6));
+
+  // Rodas
+  const wheels: THREE.Mesh[] = [];
+  const frontWheels: THREE.Group[] = [];
+  for (const [x, z, front] of [
+    [-0.98, 1.1, true],
+    [0.98, 1.1, true],
+    [-1.05, -1.05, false],
+    [1.05, -1.05, false],
+  ] as const) {
+    const pivot = new THREE.Group();
+    const r = front ? 0.4 : 0.46;
+    pivot.position.set(x, r, z);
+    const tire = new THREE.Mesh(front ? GEO.tireFront : GEO.tireRear, rubber);
+    tire.castShadow = true;
+    const hub = new THREE.Mesh(front ? GEO.hubFront : GEO.hubRear, accent);
+    tire.add(hub);
+    // Raio do aro, para dar para ver a roda girando
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(front ? 0.45 : 0.58, 0.06, 0.32), chrome);
+    tire.add(spoke);
+    pivot.add(tire);
+    body.add(pivot);
+    wheels.push(tire);
+    if (front) frontWheels.push(pivot);
+  }
+
+  // Chamas do turbo saindo dos escapamentos
+  const boostFlame = new THREE.Group();
+  const flameMat = new THREE.MeshBasicMaterial({ color: "#ffb703", transparent: true, opacity: 0.9 });
+  const coreMat = new THREE.MeshBasicMaterial({ color: "#fff3b0" });
+  for (const p of exhausts) {
+    const f = new THREE.Mesh(GEO.flame, flameMat);
+    f.position.copy(p);
+    const core = new THREE.Mesh(GEO.flame, coreMat);
+    core.scale.setScalar(0.55);
+    core.position.copy(p).add(new THREE.Vector3(0, 0, 0.15));
+    boostFlame.add(f, core);
+  }
+  boostFlame.visible = false;
+  body.add(boostFlame);
+
+  return { body, wheels, frontWheels, boostFlame };
+}
+
+export function buildKart(characterId: string, name: string, bot: boolean): KartView {
+  const ch = getCharacter(characterId);
+  const root = new THREE.Group();
+  const { body, wheels, frontWheels, boostFlame } = buildKartBody(ch);
+  root.add(body);
+
+  // Volante em coordenadas do piloto (para as mãos)
+  const hands = new THREE.Vector3(0, 1.04, 0.48).sub(DRIVER_SEAT).divideScalar(DRIVER_SCALE);
+  const driver = buildDriver(ch, hands);
+  driver.root.position.copy(DRIVER_SEAT);
+  driver.root.scale.setScalar(DRIVER_SCALE);
+  body.add(driver.root);
+
+  const smokeCloud = buildSmokeCloud();
+  body.add(smokeCloud);
+
+  const nameTag = makeNameTag(name, ch.kartColor, bot);
+  nameTag.position.set(0, 4.3, 0);
+  root.add(nameTag);
+
+  return { root, body, wheels, frontWheels, boostFlame, smokeCloud, nameTag };
+}

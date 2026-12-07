@@ -1,0 +1,306 @@
+/** Cenário: pista, zebras, muros, largada, caixas de item, árvores e prédios. */
+import * as THREE from "three";
+import { itemBoxPositions, type Track } from "@plasoft/shared";
+
+function rng(seed: number) {
+  return () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+}
+
+function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  draw(c.getContext("2d")!);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** Faixa ao longo da pista entre dois deslocamentos laterais. */
+function ribbon(track: Track, inner: number, outer: number, y: number, colorAt: (i: number) => THREE.Color, stride = 1) {
+  const pos: number[] = [];
+  const col: number[] = [];
+  const n = track.points.length;
+  for (let i = 0; i < n; i += stride) {
+    const j = (i + stride) % n;
+    const a = track.points[i];
+    const b = track.points[j];
+    const ta = track.tangents[i];
+    const tb = track.tangents[j];
+    const ra = { x: -ta.z, z: ta.x };
+    const rb = { x: -tb.z, z: tb.x };
+    const p1 = [a.x + ra.x * inner, y, a.z + ra.z * inner];
+    const p2 = [a.x + ra.x * outer, y, a.z + ra.z * outer];
+    const p3 = [b.x + rb.x * inner, y, b.z + rb.z * inner];
+    const p4 = [b.x + rb.x * outer, y, b.z + rb.z * outer];
+    pos.push(...p1, ...p3, ...p2, ...p2, ...p3, ...p4);
+    const c = colorAt(i);
+    for (let k = 0; k < 6; k++) col.push(c.r, c.g, c.b);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Muro vertical ao longo da pista. */
+function wall(track: Track, lateral: number, height: number, colorAt: (i: number) => THREE.Color) {
+  const pos: number[] = [];
+  const col: number[] = [];
+  const n = track.points.length;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const a = track.points[i];
+    const b = track.points[j];
+    const ta = track.tangents[i];
+    const tb = track.tangents[j];
+    const ax = a.x - ta.z * lateral;
+    const az = a.z + ta.x * lateral;
+    const bx = b.x - tb.z * lateral;
+    const bz = b.z + tb.x * lateral;
+    pos.push(ax, 0, az, bx, 0, bz, ax, height, az, ax, height, az, bx, 0, bz, bx, height, bz);
+    const c = colorAt(i);
+    for (let k = 0; k < 6; k++) col.push(c.r, c.g, c.b);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+export interface World {
+  group: THREE.Group;
+  itemBoxes: THREE.Group[];
+  update(time: number, activeBoxes: boolean[]): void;
+}
+
+export function buildWorld(scene: THREE.Scene, track: Track): World {
+  const group = new THREE.Group();
+  scene.add(group);
+  const vc = (o: THREE.MeshStandardMaterialParameters = {}) =>
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, ...o });
+
+  // Céu e luz
+  scene.background = new THREE.Color("#9fd0ff");
+  scene.fog = new THREE.Fog("#cfe6ff", 120, 420);
+  scene.add(new THREE.HemisphereLight("#ffffff", "#5c8a3a", 1.1));
+  const sun = new THREE.DirectionalLight("#fff4dd", 2.2);
+  sun.position.set(80, 140, 40);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  const sc = sun.shadow.camera;
+  sc.left = -180;
+  sc.right = 180;
+  sc.top = 180;
+  sc.bottom = -180;
+  sc.far = 400;
+  sun.target.position.set(90, 0, -20);
+  scene.add(sun, sun.target);
+
+  // Bounds da pista
+  const xs = track.points.map((p) => p.x);
+  const zs = track.points.map((p) => p.z);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const cz = (Math.min(...zs) + Math.max(...zs)) / 2;
+
+  // Grama
+  const grass = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshStandardMaterial({ color: "#6fbf4a", roughness: 1 }));
+  grass.rotation.x = -Math.PI / 2;
+  grass.position.set(cx, -0.02, cz);
+  grass.receiveShadow = true;
+  group.add(grass);
+
+  // Asfalto
+  const asphaltA = new THREE.Color("#4a4a52");
+  const asphaltB = new THREE.Color("#47474f");
+  const road = new THREE.Mesh(
+    ribbon(track, -track.halfWidth, track.halfWidth, 0.02, (i) => (Math.floor(i / 6) % 2 ? asphaltA : asphaltB)),
+    vc(),
+  );
+  road.receiveShadow = true;
+  group.add(road);
+
+  // Faixa central tracejada
+  const white = new THREE.Color("#f2f2f2");
+  const dashGeo = ribbon(track, -0.25, 0.25, 0.04, () => white, 1);
+  // remove metade dos segmentos para tracejar
+  const dpos = dashGeo.getAttribute("position").array as Float32Array;
+  const keep: number[] = [];
+  for (let s = 0; s < dpos.length / 18; s++) if (Math.floor(s / 3) % 2 === 0) keep.push(...dpos.slice(s * 18, s * 18 + 18));
+  const dash = new THREE.BufferGeometry();
+  dash.setAttribute("position", new THREE.Float32BufferAttribute(keep, 3));
+  dash.computeVertexNormals();
+  group.add(new THREE.Mesh(dash, new THREE.MeshStandardMaterial({ color: "#f2f2f2", side: THREE.DoubleSide })));
+
+  // Zebras
+  const red = new THREE.Color("#d62828");
+  const curbColor = (i: number) => (Math.floor(i / 2) % 2 ? red : white);
+  group.add(new THREE.Mesh(ribbon(track, track.halfWidth, track.halfWidth + 1.4, 0.05, curbColor), vc()));
+  group.add(new THREE.Mesh(ribbon(track, -track.halfWidth - 1.4, -track.halfWidth, 0.05, curbColor), vc()));
+
+  // Muros (barreira de pneus com faixas azul/amarelo)
+  const blue = new THREE.Color("#2f7be6");
+  const yellow = new THREE.Color("#ffcc00");
+  const wallColor = (i: number) => (Math.floor(i / 3) % 2 ? blue : yellow);
+  for (const side of [-1, 1]) {
+    const m = new THREE.Mesh(wall(track, side * track.wallDist, 1.1, wallColor), vc());
+    m.castShadow = true;
+    group.add(m);
+  }
+
+  // Linha de largada (quadriculado)
+  const checker = canvasTexture(256, 32, (g) => {
+    for (let x = 0; x < 16; x++)
+      for (let y = 0; y < 2; y++) {
+        g.fillStyle = (x + y) % 2 ? "#111" : "#fff";
+        g.fillRect(x * 16, y * 16, 16, 16);
+      }
+  });
+  const t0 = track.tangents[0];
+  const p0 = track.points[0];
+  const heading0 = Math.atan2(t0.x, t0.z);
+  const line = new THREE.Mesh(new THREE.PlaneGeometry(track.halfWidth * 2, 2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: checker }));
+  line.rotation.y = heading0;
+  line.position.set(p0.x, 0.06, p0.z);
+  group.add(line);
+
+  // Pórtico da largada
+  const gantry = new THREE.Group();
+  gantry.position.set(p0.x, 0, p0.z);
+  gantry.rotation.y = heading0;
+  const pillarTex = canvasTexture(32, 256, (g) => {
+    for (let i = 0; i < 8; i++) {
+      g.fillStyle = i % 2 ? "#111" : "#fff";
+      g.fillRect(0, i * 32, 32, 32);
+    }
+  });
+  const pillarMat = new THREE.MeshStandardMaterial({ map: pillarTex });
+  for (const s of [-1, 1]) {
+    const p = new THREE.Mesh(new THREE.BoxGeometry(1.4, 11, 1.4), pillarMat);
+    p.position.set(s * (track.halfWidth + 2), 5.5, 0);
+    p.castShadow = true;
+    gantry.add(p);
+  }
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(track.halfWidth * 2 + 6, 1.2, 1.2), new THREE.MeshStandardMaterial({ color: "#111" }));
+  beam.position.y = 11;
+  gantry.add(beam);
+  const bannerTex = canvasTexture(1024, 192, (g) => {
+    const grd = g.createLinearGradient(0, 0, 0, 192);
+    grd.addColorStop(0, "#4b95ff");
+    grd.addColorStop(1, "#1d4fb8");
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 1024, 192);
+    g.font = "italic 900 96px Trebuchet MS, sans-serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.lineWidth = 10;
+    g.strokeStyle = "#0b2a66";
+    g.strokeText("PLASOFT SUPERKART", 512, 100);
+    g.fillStyle = "#fff";
+    g.fillText("PLASOFT SUPERKART", 512, 100);
+  });
+  // Placa como caixa fina: cada face grande mostra o texto do jeito certo para quem olha dela
+  const bannerFace = new THREE.MeshBasicMaterial({ map: bannerTex });
+  const bannerEdge = new THREE.MeshBasicMaterial({ color: "#1d4fb8" });
+  const banner = new THREE.Mesh(new THREE.BoxGeometry(track.halfWidth * 1.7, 3.2, 0.3), [
+    bannerEdge, bannerEdge, bannerEdge, bannerEdge, bannerFace, bannerFace,
+  ]);
+  banner.position.set(0, 8.9, 0);
+  gantry.add(banner);
+  group.add(gantry);
+
+  // Caixas de item
+  const qTex = canvasTexture(128, 128, (g) => {
+    const grd = g.createLinearGradient(0, 0, 128, 128);
+    grd.addColorStop(0, "#ff7eb3");
+    grd.addColorStop(0.5, "#7afcff");
+    grd.addColorStop(1, "#feff9c");
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 128, 128);
+    g.strokeStyle = "#fff";
+    g.lineWidth = 10;
+    g.strokeRect(5, 5, 118, 118);
+    g.fillStyle = "#fff";
+    g.font = "bold 90px Trebuchet MS, sans-serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText("?", 64, 70);
+  });
+  const boxMat = new THREE.MeshStandardMaterial({ map: qTex, transparent: true, opacity: 0.85, emissive: "#333", roughness: 0.3 });
+  const itemBoxes = itemBoxPositions(track).map((p) => {
+    const g = new THREE.Group();
+    g.position.set(p.x, 1.3, p.z);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.6, 1.6), boxMat);
+    m.castShadow = true;
+    g.add(m);
+    group.add(g);
+    return g;
+  });
+
+  // Árvores e prédios fora da pista
+  const rand = rng(42);
+  const farFromTrack = (x: number, z: number, min: number) =>
+    track.points.every((p, i) => i % 4 !== 0 || (p.x - x) ** 2 + (p.z - z) ** 2 > min * min);
+  const leaf = new THREE.MeshStandardMaterial({ color: "#2e8b3a", flatShading: true });
+  const leaf2 = new THREE.MeshStandardMaterial({ color: "#3fa34d", flatShading: true });
+  const trunk = new THREE.MeshStandardMaterial({ color: "#7a4a24", flatShading: true });
+  for (let i = 0; i < 260; i++) {
+    const x = cx + (rand() - 0.5) * 420;
+    const z = cz + (rand() - 0.5) * 420;
+    if (!farFromTrack(x, z, track.wallDist + 4)) continue;
+    const t = new THREE.Group();
+    const s = 0.8 + rand() * 0.9;
+    const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 2, 6), trunk);
+    tr.position.y = 1;
+    const top = new THREE.Mesh(new THREE.IcosahedronGeometry(2, 0), rand() > 0.5 ? leaf : leaf2);
+    top.position.y = 3.3;
+    tr.castShadow = top.castShadow = true;
+    t.add(tr, top);
+    t.scale.setScalar(s);
+    t.position.set(x, 0, z);
+    group.add(t);
+  }
+  const windows = canvasTexture(64, 128, (g) => {
+    g.fillStyle = "#f0e6d2";
+    g.fillRect(0, 0, 64, 128);
+    for (let y = 6; y < 128; y += 16)
+      for (let x = 6; x < 64; x += 16) {
+        g.fillStyle = "#3b6ea5";
+        g.fillRect(x, y, 10, 9);
+      }
+  });
+  windows.wrapS = windows.wrapT = THREE.RepeatWrapping;
+  for (let i = 0; i < 70; i++) {
+    const ang = rand() * Math.PI * 2;
+    const r = 190 + rand() * 120;
+    const x = cx + Math.cos(ang) * r;
+    const z = cz + Math.sin(ang) * r;
+    const h = 12 + rand() * 40;
+    const w = 10 + rand() * 12;
+    const tex = windows.clone();
+    tex.repeat.set(w / 10, h / 14);
+    tex.needsUpdate = true;
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), new THREE.MeshStandardMaterial({ map: tex }));
+    b.position.set(x, h / 2, z);
+    group.add(b);
+  }
+
+  return {
+    group,
+    itemBoxes,
+    update(time, activeBoxes) {
+      itemBoxes.forEach((b, i) => {
+        b.visible = activeBoxes[i] ?? true;
+        b.rotation.y = time * 1.5;
+        b.rotation.x = Math.sin(time * 2 + i) * 0.3;
+        b.position.y = 1.3 + Math.sin(time * 3 + i) * 0.2;
+      });
+    },
+  };
+}

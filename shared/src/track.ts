@@ -1,0 +1,213 @@
+/**
+ * Pista: uma linha central fechada (spline Catmull-Rom) com largura fixa.
+ * Servidor e cliente geram exatamente a mesma pista a partir dos mesmos pontos.
+ */
+
+export interface Vec2 {
+  x: number;
+  z: number;
+}
+
+export interface TrackDef {
+  name: string;
+  /** Pontos de controle da linha central, em ordem, formando um circuito fechado. */
+  controlPoints: [number, number][];
+  /** Meia largura do asfalto. */
+  halfWidth: number;
+  /** Distância extra de grama até o muro. */
+  grassMargin: number;
+  /** Distâncias (ao longo da pista) onde ficam as fileiras de caixas de item. */
+  itemRows: number[];
+}
+
+/** Pista 1: "Circuito Plasoft". O sentido da corrida segue a ordem dos pontos. */
+export const PLASOFT_CIRCUIT: TrackDef = {
+  name: "Circuito Plasoft",
+  controlPoints: [
+    [0, 40],
+    [0, -60],
+    [8, -120],
+    [45, -150],
+    [95, -142],
+    [118, -105],
+    [100, -65],
+    [108, -25],
+    [155, -5],
+    [185, 40],
+    [170, 95],
+    [115, 118],
+    [60, 108],
+    [20, 85],
+  ],
+  halfWidth: 9,
+  grassMargin: 7,
+  itemRows: [0.22, 0.55, 0.8],
+};
+
+export interface Track {
+  def: TrackDef;
+  /** Amostras da linha central, espaçadas uniformemente. */
+  points: Vec2[];
+  /** Tangente unitária em cada amostra (direção da corrida). */
+  tangents: Vec2[];
+  /** Distância acumulada desde a largada em cada amostra. */
+  dist: number[];
+  /** Comprimento total da volta. */
+  length: number;
+  /** Espaçamento entre amostras. */
+  step: number;
+  halfWidth: number;
+  wallDist: number;
+}
+
+const SAMPLE_STEP = 1.5;
+
+function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+}
+
+export function buildTrack(def: TrackDef): Track {
+  const cp = def.controlPoints;
+  const n = cp.length;
+
+  // 1) Amostragem densa da spline.
+  const dense: Vec2[] = [];
+  const perSeg = 60;
+  for (let i = 0; i < n; i++) {
+    const p0 = cp[(i - 1 + n) % n];
+    const p1 = cp[i];
+    const p2 = cp[(i + 1) % n];
+    const p3 = cp[(i + 2) % n];
+    for (let s = 0; s < perSeg; s++) {
+      const t = s / perSeg;
+      dense.push({ x: catmullRom(p0[0], p1[0], p2[0], p3[0], t), z: catmullRom(p0[1], p1[1], p2[1], p3[1], t) });
+    }
+  }
+
+  // 2) Reamostragem por comprimento de arco (espaçamento uniforme).
+  const cum: number[] = [0];
+  for (let i = 1; i <= dense.length; i++) {
+    const a = dense[i - 1];
+    const b = dense[i % dense.length];
+    cum.push(cum[i - 1] + Math.hypot(b.x - a.x, b.z - a.z));
+  }
+  const total = cum[dense.length];
+  const count = Math.round(total / SAMPLE_STEP);
+  const step = total / count;
+  const points: Vec2[] = [];
+  let j = 0;
+  for (let k = 0; k < count; k++) {
+    const d = k * step;
+    while (cum[j + 1] < d) j++;
+    const a = dense[j];
+    const b = dense[(j + 1) % dense.length];
+    const f = (d - cum[j]) / (cum[j + 1] - cum[j] || 1);
+    points.push({ x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f });
+  }
+
+  const tangents: Vec2[] = points.map((_, i) => {
+    const a = points[(i - 1 + count) % count];
+    const b = points[(i + 1) % count];
+    const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    return { x: (b.x - a.x) / len, z: (b.z - a.z) / len };
+  });
+
+  return {
+    def,
+    points,
+    tangents,
+    dist: points.map((_, i) => i * step),
+    length: total,
+    step,
+    halfWidth: def.halfWidth,
+    wallDist: def.halfWidth + def.grassMargin,
+  };
+}
+
+export interface TrackQuery {
+  /** Índice da amostra mais próxima. */
+  index: number;
+  /** Deslocamento lateral com sinal (positivo = à direita de quem corre). */
+  lateral: number;
+}
+
+/**
+ * Procura a amostra mais próxima perto de um índice conhecido (busca local).
+ * A busca local impede que o kart "pule" para outro trecho da pista que passe perto.
+ */
+export function queryTrack(track: Track, x: number, z: number, hint: number, window = 25): TrackQuery {
+  const n = track.points.length;
+  let best = hint;
+  let bestD = Infinity;
+  for (let o = -window; o <= window; o++) {
+    const i = (((hint + o) % n) + n) % n;
+    const p = track.points[i];
+    const d = (p.x - x) ** 2 + (p.z - z) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  }
+  const p = track.points[best];
+  const t = track.tangents[best];
+  // Direita de quem corre = (-t.z, t.x) quando a frente é (sin h, cos h) com y para cima.
+  const lateral = (x - p.x) * -t.z + (z - p.z) * t.x;
+  return { index: best, lateral };
+}
+
+/** Busca global (usada só na largada/reaparecimento). */
+export function nearestIndex(track: Track, x: number, z: number): number {
+  let best = 0;
+  let bestD = Infinity;
+  track.points.forEach((p, i) => {
+    const d = (p.x - x) ** 2 + (p.z - z) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  });
+  return best;
+}
+
+/** Posição a uma distância `d` ao longo da pista, com deslocamento lateral. */
+export function pointAt(track: Track, d: number, lateral = 0): { x: number; z: number; heading: number; index: number } {
+  const n = track.points.length;
+  const idx = ((Math.round(d / track.step) % n) + n) % n;
+  const p = track.points[idx];
+  const t = track.tangents[idx];
+  // Direita de quem corre = (-t.z, t.x); ver queryTrack.
+  const rx = -t.z;
+  const rz = t.x;
+  return {
+    x: p.x + rx * lateral,
+    z: p.z + rz * lateral,
+    heading: Math.atan2(t.x, t.z),
+    index: idx,
+  };
+}
+
+/** Posições do grid de largada (atrás da linha), duas filas alternadas. */
+export function gridPositions(track: Track, count: number) {
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const row = Math.floor(i / 2);
+    const side = i % 2 === 0 ? -1 : 1;
+    const d = track.length - 6 - row * 6 - (i % 2) * 2.5;
+    out.push(pointAt(track, d, side * 3.5));
+  }
+  return out;
+}
+
+/** Posições das caixas de item. */
+export function itemBoxPositions(track: Track): Vec2[] {
+  const out: Vec2[] = [];
+  for (const f of track.def.itemRows) {
+    for (const lat of [-6, -2, 2, 6]) {
+      const p = pointAt(track, f * track.length, lat);
+      out.push({ x: p.x, z: p.z });
+    }
+  }
+  return out;
+}
