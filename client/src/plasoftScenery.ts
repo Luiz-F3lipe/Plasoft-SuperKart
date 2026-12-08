@@ -270,7 +270,7 @@ export function buildPlasoftHQ() {
   return g;
 }
 
-function palm(x: number, z: number) {
+export function palm(x: number, z: number) {
   const g = new THREE.Group();
   const trunkMat = new THREE.MeshStandardMaterial({ color: "#8a6a45", flatShading: true });
   const leafMat = new THREE.MeshStandardMaterial({ color: "#3f8f3a", flatShading: true, side: THREE.DoubleSide });
@@ -350,7 +350,7 @@ function grandstand(length: number) {
 // ------------------------------------------------------------------ montagem
 
 /** Coloca um objeto ao lado da pista, na distância `d`, virado para a pista. */
-function besideTrack(track: Track, obj: THREE.Object3D, d: number, side: 1 | -1, offset: number, angleToTraffic = 0) {
+export function besideTrack(track: Track, obj: THREE.Object3D, d: number, side: 1 | -1, offset: number, angleToTraffic = 0) {
   const p = pointAt(track, d, side * offset);
   obj.position.set(p.x, 0, p.z);
   // Frente do objeto (+z local) virada para a pista: do lado esquerdo (side -1) aponta

@@ -1,7 +1,8 @@
 /** Cenário: pista, zebras, muros, largada, caixas de item, árvores e prédios. */
 import * as THREE from "three";
-import { itemBoxPositions, type Track } from "@plasoft/shared";
+import { itemBoxPositions, JONAS_RAMOS_PARK, type Track } from "@plasoft/shared";
 import { BRAND, brandTexture, buildHills, buildPlasoftScenery, drawLogo } from "./plasoftScenery";
+import { buildJonasRamosScenery } from "./jonasRamosScenery";
 
 function rng(seed: number) {
   return () => {
@@ -79,6 +80,8 @@ export interface World {
   group: THREE.Group;
   itemBoxes: THREE.Group[];
   update(time: number, activeBoxes: boolean[]): void;
+  /** Tira o cenário da cena e libera a memória da GPU (troca de pista). */
+  dispose(): void;
 }
 
 export function buildWorld(scene: THREE.Scene, track: Track): World {
@@ -97,7 +100,7 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
   // Céu e luz
   scene.background = new THREE.Color("#9fd0ff");
   scene.fog = new THREE.Fog("#cfe6ff", 160, 720);
-  scene.add(new THREE.HemisphereLight("#ffffff", "#5c8a3a", 1.1));
+  group.add(new THREE.HemisphereLight("#ffffff", "#5c8a3a", 1.1));
   const sun = new THREE.DirectionalLight("#fff4dd", 2.2);
   sun.position.set(80, 140, 40);
   sun.castShadow = true;
@@ -111,10 +114,15 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
   sc.far = 700;
   sun.position.set(cx + 120, 220, cz + 70);
   sun.target.position.set(cx, 0, cz);
-  scene.add(sun, sun.target);
+  group.add(sun, sun.target);
 
   // Grama
-  const grass = new THREE.Mesh(new THREE.PlaneGeometry(span * 4, span * 4), new THREE.MeshStandardMaterial({ color: "#6fbf4a", roughness: 1 }));
+  // Subdividida e empurrada para trás no depth: triângulos gigantes perdiam para o asfalto
+  // (0,04 m acima) e a grama aparecia por cima da pista em alguns ângulos.
+  const grass = new THREE.Mesh(
+    new THREE.PlaneGeometry(span * 4, span * 4, 48, 48),
+    new THREE.MeshStandardMaterial({ color: "#6fbf4a", roughness: 1, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 }),
+  );
   grass.rotation.x = -Math.PI / 2;
   grass.position.set(cx, -0.02, cz);
   grass.receiveShadow = true;
@@ -248,7 +256,15 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
   const rand = rng(42);
   const farFromTrack = (x: number, z: number, min: number) =>
     track.points.every((p, i) => i % 4 !== 0 || (p.x - x) ** 2 + (p.z - z) ** 2 > min * min);
-  const scenery = buildPlasoftScenery(track, farFromTrack);
+  let animateScenery: ((time: number) => void) | undefined;
+  let scenery: THREE.Group;
+  if (track.def.id === JONAS_RAMOS_PARK.id) {
+    const park = buildJonasRamosScenery(track, farFromTrack);
+    scenery = park.group;
+    animateScenery = park.update;
+  } else {
+    scenery = buildPlasoftScenery(track, farFromTrack);
+  }
   group.add(scenery);
   group.add(buildHills(cx, cz, span * 1.15));
   // Áreas ocupadas pelo cenário (sem árvores em cima)
@@ -303,11 +319,24 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
     group,
     itemBoxes,
     update(time, activeBoxes) {
+      animateScenery?.(time);
       itemBoxes.forEach((b, i) => {
         b.visible = activeBoxes[i] ?? true;
         b.rotation.y = time * 1.5;
         b.rotation.x = Math.sin(time * 2 + i) * 0.3;
         b.position.y = 1.3 + Math.sin(time * 3 + i) * 0.2;
+      });
+    },
+    dispose() {
+      scene.remove(group);
+      group.traverse((o) => {
+        if (o instanceof THREE.Light) o.dispose();
+        if (!(o instanceof THREE.Mesh)) return;
+        o.geometry.dispose();
+        for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+          for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose();
+          m.dispose();
+        }
       });
     },
   };

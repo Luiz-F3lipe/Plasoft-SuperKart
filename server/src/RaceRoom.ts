@@ -19,7 +19,8 @@ import {
   MAX_RACERS,
   MIN_LAPS,
   newKartPhysics,
-  PLASOFT_CIRCUIT,
+  DEFAULT_TRACK,
+  TRACKS,
   PHYS,
   pointAt,
   queryTrack,
@@ -43,8 +44,8 @@ import {
 } from "@plasoft/shared";
 import { botInput, DIFFICULTY_TUNING, makeBotBrain, type BotBrain } from "./bot.js";
 
-const track = buildTrack(PLASOFT_CIRCUIT);
-const boxPositions = itemBoxPositions(track);
+/** Pistas montadas uma vez só (todas as salas usam as mesmas). */
+const builtTracks = new Map(TRACKS.map((def) => [def.id, buildTrack(def)]));
 
 interface Player {
   id: string;
@@ -105,7 +106,9 @@ export class RaceRoom extends Room {
   private players = new Map<string, Player>();
   private karts: Kart[] = [];
   private objects: WorldObject[] = [];
-  private boxes: number[] = boxPositions.map(() => 0); // 0 = ativa; >0 = segundos para reaparecer
+  private track = builtTracks.get(DEFAULT_TRACK)!;
+  private boxPositions = itemBoxPositions(this.track);
+  private boxes: number[] = this.boxPositions.map(() => 0); // 0 = ativa; >0 = segundos para reaparecer
   private phase: Phase = "lobby";
   private timer = 0;
   private raceTime = 0;
@@ -157,6 +160,15 @@ export class RaceRoom extends Room {
       if (p?.host && this.phase === "lobby" && d) this.difficulty = d.id;
     });
 
+    this.onMessage("setTrack", (client, msg: { track?: string }) => {
+      const p = this.players.get(client.sessionId);
+      const t = builtTracks.get(String(msg?.track));
+      if (!p?.host || this.phase !== "lobby" || !t || t === this.track) return;
+      this.track = t;
+      this.boxPositions = itemBoxPositions(t);
+      this.boxes = this.boxPositions.map(() => 0);
+    });
+
     this.onMessage("backToLobby", (client) => {
       const p = this.players.get(client.sessionId);
       if (p?.host && this.phase !== "lobby") this.toLobby();
@@ -198,7 +210,7 @@ export class RaceRoom extends Room {
   private startRace(requestedRacers: number) {
     const humans = [...this.players.values()].sort((a, b) => a.joinOrder - b.joinOrder);
     const total = Math.max(humans.length, Math.min(MAX_RACERS, Math.max(1, requestedRacers)));
-    const grid = gridPositions(track, total);
+    const grid = gridPositions(this.track, total);
 
     // Humanos largam atrás (como no Mario Kart); bots na frente
     const botCount = total - humans.length;
@@ -215,7 +227,7 @@ export class RaceRoom extends Room {
     });
 
     this.objects = [];
-    this.boxes = boxPositions.map(() => 0);
+    this.boxes = this.boxPositions.map(() => 0);
     this.phase = "countdown";
     this.timer = COUNTDOWN_SECONDS + 0.99;
     this.raceTime = 0;
@@ -357,10 +369,10 @@ export class RaceRoom extends Room {
         // Quica no muro
         let best = o.trackIndex;
         let bestD = Infinity;
-        const n = track.points.length;
+        const n = this.track.points.length;
         for (let off = -20; off <= 20; off++) {
           const i = (((o.trackIndex + off) % n) + n) % n;
-          const p = track.points[i];
+          const p = this.track.points[i];
           const d = (p.x - o.x) ** 2 + (p.z - o.z) ** 2;
           if (d < bestD) {
             bestD = d;
@@ -368,20 +380,20 @@ export class RaceRoom extends Room {
           }
         }
         o.trackIndex = best;
-        const p = track.points[best];
-        const t = track.tangents[best];
+        const p = this.track.points[best];
+        const t = this.track.tangents[best];
         const rx = -t.z;
         const rz = t.x;
         const lat = (o.x - p.x) * rx + (o.z - p.z) * rz;
-        if (Math.abs(lat) > track.wallDist - 0.5) {
+        if (Math.abs(lat) > this.track.wallDist - 0.5) {
           const s = Math.sign(lat);
           const vn = o.vx * rx + o.vz * rz;
           if (vn * s > 0) {
             o.vx -= 2 * vn * rx;
             o.vz -= 2 * vn * rz;
           }
-          o.x -= rx * (Math.abs(lat) - (track.wallDist - 0.5)) * s;
-          o.z -= rz * (Math.abs(lat) - (track.wallDist - 0.5)) * s;
+          o.x -= rx * (Math.abs(lat) - (this.track.wallDist - 0.5)) * s;
+          o.z -= rz * (Math.abs(lat) - (this.track.wallDist - 0.5)) * s;
         }
       }
       // Colisão com karts
@@ -424,7 +436,7 @@ export class RaceRoom extends Room {
   private steerTrello(o: WorldObject, dt: number) {
     let target = o.targetId ? this.kartOf(o.targetId) : undefined;
     if (target?.finished) target = undefined;
-    const q = queryTrack(track, o.x, o.z, o.trackIndex);
+    const q = queryTrack(this.track, o.x, o.z, o.trackIndex);
     o.trackIndex = q.index;
 
     let aimX: number;
@@ -438,10 +450,10 @@ export class RaceRoom extends Room {
     } else {
       let lateral = q.lateral * 0.8;
       if (target) {
-        const tq = queryTrack(track, target.phys.x, target.phys.z, target.phys.trackIndex);
-        lateral = Math.max(-track.halfWidth + 1, Math.min(track.halfWidth - 1, tq.lateral));
+        const tq = queryTrack(this.track, target.phys.x, target.phys.z, target.phys.trackIndex);
+        lateral = Math.max(-this.track.halfWidth + 1, Math.min(this.track.halfWidth - 1, tq.lateral));
       }
-      const p = pointAt(track, track.dist[q.index] + 9, lateral);
+      const p = pointAt(this.track, this.track.dist[q.index] + 9, lateral);
       aimX = p.x;
       aimZ = p.z;
     }
@@ -459,10 +471,10 @@ export class RaceRoom extends Room {
     o.z += o.vz * dt;
 
     // Nunca atravessa o muro
-    const q2 = queryTrack(track, o.x, o.z, o.trackIndex);
-    const limit = track.wallDist - 0.8;
+    const q2 = queryTrack(this.track, o.x, o.z, o.trackIndex);
+    const limit = this.track.wallDist - 0.8;
     if (Math.abs(q2.lateral) > limit) {
-      const t = track.tangents[q2.index];
+      const t = this.track.tangents[q2.index];
       const s = Math.sign(q2.lateral);
       const over = Math.abs(q2.lateral) - limit;
       o.x -= -t.z * over * s;
@@ -476,7 +488,7 @@ export class RaceRoom extends Room {
         this.boxes[i] = Math.max(0, this.boxes[i] - dt);
         continue;
       }
-      const b = boxPositions[i];
+      const b = this.boxPositions[i];
       for (const kart of this.karts) {
         if (Math.hypot(kart.phys.x - b.x, kart.phys.z - b.z) < 2.2) {
           this.boxes[i] = ITEM_TUNING.boxRespawn;
@@ -531,11 +543,11 @@ export class RaceRoom extends Room {
       // Quem terminou a corrida (ou é bot) é pilotado pela IA
       const input =
         kart.bot || kart.finished
-          ? botInput(kart, this.karts, this.objects, track, dt, (b) => this.useItem(kart, b), this.difficulty)
+          ? botInput(kart, this.karts, this.objects, this.track, dt, (b) => this.useItem(kart, b), this.difficulty)
           : kart.input;
       kart.prev = { x: kart.phys.x, z: kart.phys.z, heading: kart.phys.heading };
       const prevIndex = kart.phys.trackIndex;
-      stepKart(kart.phys, input, dt, track, kart.speedFactor);
+      stepKart(kart.phys, input, dt, this.track, kart.speedFactor);
       this.updateLap(kart, prevIndex);
       if (kart.smoke > 0) kart.smoke = Math.max(0, kart.smoke - dt);
     }
@@ -583,7 +595,7 @@ export class RaceRoom extends Room {
 
   private updateLap(kart: Kart, prevIndex: number) {
     if (kart.finished) return;
-    const n = track.points.length;
+    const n = this.track.points.length;
     const cur = kart.phys.trackIndex;
     const delta = cur - prevIndex;
     if (delta < -n / 2) kart.lap++; // cruzou a linha para frente
@@ -600,7 +612,7 @@ export class RaceRoom extends Room {
   }
 
   private progress(k: Kart) {
-    return k.lap * track.length + track.dist[k.phys.trackIndex];
+    return k.lap * this.track.length + this.track.dist[k.phys.trackIndex];
   }
 
   private updatePlaces() {
@@ -663,6 +675,7 @@ export class RaceRoom extends Room {
       raceTime: round(this.raceTime, 1000),
       laps: this.laps,
       difficulty: this.difficulty,
+      track: this.track.def.id,
       players,
       karts,
       objects,

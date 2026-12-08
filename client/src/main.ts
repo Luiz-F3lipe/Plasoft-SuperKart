@@ -14,7 +14,9 @@ import {
   DEFAULT_DIFFICULTY,
   DEFAULT_RACERS,
   newKartPhysics,
-  PLASOFT_CIRCUIT,
+  DEFAULT_TRACK,
+  getTrackDef,
+  TRACKS,
   SERVER_PORT,
   SPEED_TO_KMH,
   nearestIndex,
@@ -52,14 +54,14 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 
 // ------------------------------------------------------------------ cena
 
-const track = buildTrack(PLASOFT_CIRCUIT);
+let track = buildTrack(getTrackDef(DEFAULT_TRACK));
 const canvas = $<HTMLCanvasElement>("game");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 1400);
-const world = buildWorld(scene, track);
+let world = buildWorld(scene, track);
 
 function resize() {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -279,6 +281,13 @@ lapsSelect.onchange = () => {
   room?.send("setLaps", { laps: Number(lapsSelect.value) });
 };
 let lapsSynced = false;
+const trackSelect = $<HTMLSelectElement>("track");
+for (const t of TRACKS) trackSelect.add(new Option(t.name, t.id));
+trackSelect.value = TRACKS.some((t) => t.id === store.get("psk-track")) ? store.get("psk-track")! : DEFAULT_TRACK;
+trackSelect.onchange = () => {
+  store.set("psk-track", trackSelect.value);
+  room?.send("setTrack", { track: trackSelect.value });
+};
 const difficultySelect = $<HTMLSelectElement>("difficulty");
 for (const d of DIFFICULTIES) difficultySelect.add(new Option(d.label, d.id));
 difficultySelect.value = DIFFICULTIES.some((d) => d.id === store.get("psk-difficulty")) ? store.get("psk-difficulty")! : DEFAULT_DIFFICULTY;
@@ -330,11 +339,12 @@ function renderLobby(s: Snapshot) {
     lapsSynced = true;
     if (Number(lapsSelect.value) !== s.laps) room?.send("setLaps", { laps: Number(lapsSelect.value) });
     if (difficultySelect.value !== s.difficulty) room?.send("setDifficulty", { difficulty: difficultySelect.value });
+    if (trackSelect.value !== s.track) room?.send("setTrack", { track: trackSelect.value });
   } else if (!me?.host) {
     lapsSynced = false;
   }
   const diffLabel = DIFFICULTIES.find((d) => d.id === s.difficulty)?.label ?? "";
-  $("lobby-laps").textContent = `Corrida de ${s.laps} ${s.laps === 1 ? "volta" : "voltas"} · bots no ${diffLabel}`;
+  $("lobby-laps").textContent = `${getTrackDef(s.track).name} · ${s.laps} ${s.laps === 1 ? "volta" : "voltas"} · bots no ${diffLabel}`;
   $("lobby-wait").classList.toggle("hidden", !!me?.host);
   // Opções de quantidade de karts
   const min = Math.max(1, s.players.length);
@@ -485,6 +495,7 @@ function myKart(s: Snapshot | null) {
 
 function onSnapshot(s: Snapshot) {
   latest = s;
+  useTrack(s.track);
 
   // Troca de fase
   if (s.phase !== lastPhase) {
@@ -810,13 +821,29 @@ function syncObjects(s: Snapshot, time: number) {
 
 const minimap = $<HTMLCanvasElement>("minimap");
 const mm = minimap.getContext("2d")!;
-const xs = track.points.map((p) => p.x);
-const zs = track.points.map((p) => p.z);
-const mmMin = { x: Math.min(...xs), z: Math.min(...zs) };
-const mmSpan = Math.max(Math.max(...xs) - mmMin.x, Math.max(...zs) - mmMin.z);
-const mmScale = 180 / mmSpan;
-const mmOff = { x: (220 - (Math.max(...xs) - mmMin.x) * mmScale) / 2, z: (220 - (Math.max(...zs) - mmMin.z) * mmScale) / 2 };
-const toMM = (x: number, z: number) => [mmOff.x + (x - mmMin.x) * mmScale, mmOff.z + (z - mmMin.z) * mmScale];
+let toMM = fitMinimap();
+
+/** Enquadra a pista atual no minimapa (220×220, com margem). */
+function fitMinimap() {
+  const xs = track.points.map((p) => p.x);
+  const zs = track.points.map((p) => p.z);
+  const min = { x: Math.min(...xs), z: Math.min(...zs) };
+  const w = Math.max(...xs) - min.x;
+  const h = Math.max(...zs) - min.z;
+  const scale = 180 / Math.max(w, h);
+  const off = { x: (220 - w * scale) / 2, z: (220 - h * scale) / 2 };
+  return (x: number, z: number) => [off.x + (x - min.x) * scale, off.z + (z - min.z) * scale];
+}
+
+/** Troca a pista (escolhida pelo anfitrião no lobby): remonta o cenário e o minimapa. */
+function useTrack(id: string) {
+  if (id === track.def.id) return;
+  track = buildTrack(getTrackDef(id));
+  world.dispose();
+  world = buildWorld(scene, track);
+  toMM = fitMinimap();
+  baseFog.far = 0; // a neblina do narguilé volta a partir da neblina da pista nova
+}
 
 function drawMinimap(karts: { x: number; z: number; character: string; me: boolean }[]) {
   mm.clearRect(0, 0, 220, 220);

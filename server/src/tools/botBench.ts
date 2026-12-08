@@ -1,7 +1,7 @@
-/** Benchmark dos bots (sem rede, sem itens): npm run bench:bots -w server -- dificil   (FIX=1 = todos no mesmo ritmo) */
-import { buildTrack, PLASOFT_CIRCUIT, gridPositions, newKartPhysics, stepKart, collideKarts, EMPTY_INPUT } from "@plasoft/shared";
+/** Benchmark dos bots (sem rede, sem itens): npm run bench:bots -w server -- dificil   (FIX=1 = todos no mesmo ritmo; TRACK=jonas-ramos = outra pista) */
+import { buildTrack, getTrackDef, gridPositions, newKartPhysics, stepKart, collideKarts, EMPTY_INPUT } from "@plasoft/shared";
 import { botInput, makeBotBrain } from "../bot.js";
-const track = buildTrack(PLASOFT_CIRCUIT);
+const track = buildTrack(getTrackDef(process.env.TRACK));
 const diff = (process.argv[2] ?? "normal") as any;
 const N = 7, dt = 1 / 60;
 const grid = gridPositions(track, N);

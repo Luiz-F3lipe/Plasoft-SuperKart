@@ -9,6 +9,8 @@ export interface Vec2 {
 }
 
 export interface TrackDef {
+  /** Identificador usado no protocolo (lobby → servidor). */
+  id: string;
   name: string;
   /** Pontos de controle da linha central, em ordem, formando um circuito fechado. */
   controlPoints: [number, number][];
@@ -27,6 +29,7 @@ export interface TrackDef {
  * ~1,36 km por volta, 26 m de asfalto: dá para andar lado a lado e ultrapassar.
  */
 export const PLASOFT_CIRCUIT: TrackDef = {
+  id: "plasoft",
   name: "Circuito Plasoft",
   controlPoints: [
     [0, 110], // largada/chegada
@@ -59,6 +62,62 @@ export const PLASOFT_CIRCUIT: TrackDef = {
   grassMargin: 7,
   itemRows: [0.1, 0.32, 0.5, 0.68, 0.86],
 };
+
+/**
+ * Pista 2: "Parque Jonas Ramos" (o Tanque, Lages/SC), em volta do lago, seguindo o desenho
+ * do parque no mapa (x = leste, z = sul). O lago fica sempre à direita de quem corre.
+ * Reta principal no lado leste (calçadão da rua) → curva para a diagonal sul → grampo na
+ * ponta sudoeste → "S" pelo lado oeste do lago → subida pela Rua Zeca Neves, com a
+ * biblioteca por dentro → grampo da rotatória → volta para a reta.
+ * ~1,55 km por volta, 24 m de asfalto.
+ */
+export const JONAS_RAMOS_PARK: TrackDef = {
+  id: "jonas-ramos",
+  name: "Parque Jonas Ramos",
+  controlPoints: [
+    [176, -213], // largada/chegada, no calçadão do lado leste
+    [177, -123],
+    [171, -39],
+    [146, 17], // curva para a diagonal sul
+    [95, 54],
+    [28, 92],
+    [-28, 120],
+    [-78, 157],
+    [-129, 193],
+    [-174, 222], // grampo da ponta sudoeste
+    [-213, 233],
+    [-232, 207],
+    [-207, 168],
+    [-162, 140],
+    [-140, 101], // "S" do lado oeste do lago
+    [-140, 56],
+    [-115, 17],
+    [-84, -9],
+    [-59, -47],
+    [-37, -90],
+    [-8, -132],
+    [28, -159], // Rua Zeca Neves, com a biblioteca à direita
+    [64, -190],
+    [86, -233],
+    [102, -280],
+    [120, -319], // grampo da rotatória
+    [151, -345],
+    [185, -334],
+    [192, -291],
+    [183, -258],
+  ],
+  halfWidth: 12,
+  grassMargin: 6,
+  itemRows: [0.12, 0.34, 0.52, 0.7, 0.88],
+};
+
+/** Pistas que o anfitrião pode escolher no lobby (a primeira é a padrão). */
+export const TRACKS: TrackDef[] = [PLASOFT_CIRCUIT, JONAS_RAMOS_PARK];
+export const DEFAULT_TRACK = PLASOFT_CIRCUIT.id;
+
+export function getTrackDef(id: string | undefined): TrackDef {
+  return TRACKS.find((t) => t.id === id) ?? TRACKS[0];
+}
 
 export interface Track {
   def: TrackDef;

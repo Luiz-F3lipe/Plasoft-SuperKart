@@ -98,7 +98,7 @@ Testado: corrida completa com bots (3 voltas, chegada, resultado e volta ao lobb
 Pendências:
 - ~~Limpar script de teste e adicionar `.gitignore`~~ (feito)
 - README com instruções
-- Mais pistas
+- ~~Mais pistas~~ (Parque Jonas Ramos, 08/12/2026)
 - Itens: definir o que sai e o que entra
 
 ## Física de batida e itens (07/12/2026)
@@ -168,3 +168,16 @@ Pendências:
   - A predição de batidas usa os outros karts exatamente onde aparecem na tela. Antes eles eram extrapolados até 0,25 s no futuro, o que causava o "empurrão de longe".
   - Os itens são desenhados no mesmo tempo de interpolação dos karts.
   - `INTERP_DELAY` caiu de 90 para 55 ms (rede local).
+
+## Pista "Parque Jonas Ramos" e escolha de pista (08/12/2026)
+- O anfitrião escolhe a pista no lobby (campo **Pista**). A escolha fica salva no navegador. Lista em `TRACKS` (`shared/src/track.ts`). Mensagem `setTrack` e campo `track` no snapshot.
+  - O servidor guarda a pista na sala (`RaceRoom.track`). O cliente remonta o cenário e o minimapa quando a pista muda (`useTrack` em `client/src/main.ts`, `World.dispose`).
+- `JONAS_RAMOS_PARK`: o Tanque de Lages, desenhado por cima do mapa do parque. 1,55 km por volta, 24 m de asfalto, e o lago sempre à direita de quem corre.
+  - Traçado: reta no calçadão leste → diagonal sul → grampo na ponta sudoeste → "S" pelo lado oeste → Rua Zeca Neves, com a biblioteca por dentro → grampo da rotatória.
+- `client/src/jonasRamosScenery.ts`:
+  - Lago verde com marolas, borda de pedra e calçadão de lajotas.
+  - Chafariz, pedalinhos de cisne (e um patinho amarelo), postes brancos curvos e de coluna, e bancos.
+  - Ciprestes, uma palmeira e araucárias.
+  - Biblioteca Pública, letreiro "PARQUE JONAS RAMOS" e prédios brancos em volta.
+- Benchmark: `TRACK=jonas-ramos npm run bench:bots -w server -- dificil`. Tempos de 2 voltas: Normal ~110 s, Difícil ~103 s, Insano ~99 s. Nenhuma batida no muro.
+- Correção: a grama (plano gigante com 2 triângulos) aparecia por cima do asfalto em alguns ângulos. Agora ela é subdividida e usa `polygonOffset`.

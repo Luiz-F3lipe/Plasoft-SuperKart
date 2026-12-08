@@ -21,6 +21,8 @@ export interface ClientMessages {
   setLaps: { laps: number };
   /** Só o anfitrião, no lobby: dificuldade dos bots. */
   setDifficulty: { difficulty: Difficulty };
+  /** Só o anfitrião, no lobby: pista da próxima corrida (id de TRACKS). */
+  setTrack: { track: string };
   /** Só o anfitrião: voltar ao lobby. */
   backToLobby: undefined;
   /** Trocar personagem no lobby. */
@@ -84,6 +86,8 @@ export interface Snapshot {
   laps: number;
   /** Dificuldade dos bots. */
   difficulty: Difficulty;
+  /** Pista atual (id de TRACKS). */
+  track: string;
   players: PlayerInfo[];
   karts: KartSnap[];
   objects: ObjectSnap[];
