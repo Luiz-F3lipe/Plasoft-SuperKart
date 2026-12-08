@@ -37,8 +37,10 @@ export const ITEM_TUNING = {
   hitSpin: 1.2,
   /** Duração do turbo do café (s). */
   boostTime: 1.6,
-  /** Raio de colisão dos objetos. */
-  hitRadius: 1.8,
+  /** Raio de colisão de cada objeto na pista (do tamanho do desenho). */
+  objectRadius: { bola: 0.75, banana: 0.8, trello: 0.95 } as Record<"bola" | "banana" | "trello", number>,
+  /** Distância do centro do kart onde o item nasce (fora da caixa do kart). */
+  spawnOffset: 3.0,
   /** Tempo para a caixa de item reaparecer (s). */
   boxRespawn: 3,
   /** Tempo de sorteio do item no HUD (s). */

@@ -159,3 +159,12 @@ Pendências:
 - Tamanho visual: `normalizeSize` (em `client/src/kartModel.ts`) mede cada veículo de meme e ajusta a escala para ocupar a mesma área do kart padrão (no máximo 2,7 × 3,9 m). A caixa de colisão e o raio de acerto dos itens são iguais para todos.
 - Câmera de perseguição mais alta (`CHASE_CAMERA`): 5,2 m de altura, 8,2 m atrás, olhando 9 m à frente. Os bonecos não tapam mais a pista.
 - O jet ski não tem mais rastro de espuma; a poça d'água é do tamanho do casco.
+
+## Hitbox (07/12/2026)
+- Caixa de colisão do kart do tamanho do kart desenhado: 2,6 × 3,84 m (`PHYS.kartHalfWidth` e `PHYS.kartHalfLength`). Vale para batidas e itens.
+- Itens: teste contínuo `itemHitsKart` (`shared/src/physics.ts`). O caminho do item relativo ao kart no passo é testado contra a caixa aumentada pelo raio do item, com quinas arredondadas. Item rápido não atravessa e banana pega quem passa com a roda por cima. Raios em `ITEM_TUNING.objectRadius`.
+- Itens nascem a 3 m do centro (`ITEM_TUNING.spawnOffset`), fora da caixa de quem lançou.
+- Cliente:
+  - A predição de batidas usa os outros karts exatamente onde aparecem na tela. Antes eles eram extrapolados até 0,25 s no futuro, o que causava o "empurrão de longe".
+  - Os itens são desenhados no mesmo tempo de interpolação dos karts.
+  - `INTERP_DELAY` caiu de 90 para 55 ms (rede local).

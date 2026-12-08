@@ -194,12 +194,14 @@ let room: Room | null = null;
 let myId = "";
 const snapshots: { t: number; s: Snapshot }[] = [];
 let latest: Snapshot | null = null;
-/** Quando o último snapshot chegou (para extrapolar os outros karts na predição). */
-let latestAt = 0;
 let rtt = 20;
 let pingTimer = 0;
 let leaving = false;
-const INTERP_DELAY = 90; // ms
+/**
+ * Atraso de interpolação dos outros karts e itens (ms). Snapshots chegam a cada ~33 ms;
+ * em rede local 55 ms basta e deixa o que você vê mais perto do que o servidor está simulando.
+ */
+const INTERP_DELAY = 55;
 
 $("join").onclick = join;
 nameInput.addEventListener("keydown", (e) => e.key === "Enter" && join());
@@ -224,7 +226,6 @@ async function join() {
 
   room.onMessage("snapshot", (s: Snapshot) => {
     snapshots.push({ t: performance.now(), s });
-    latestAt = performance.now();
     while (snapshots.length > 30) snapshots.shift();
     onSnapshot(s);
   });
@@ -550,19 +551,19 @@ function onSnapshot(s: Snapshot) {
 }
 
 /**
- * Predição das batidas: os outros karts viram obstáculos na posição estimada
- * "de agora" no servidor (último snapshot + extrapolação). Quem está parado
- * fica exatamente onde está, então travar atrás de alguém parado bate certinho.
+ * Predição das batidas: os outros karts viram obstáculos EXATAMENTE onde aparecem
+ * na tela (mesma interpolação do desenho). Antes eles eram extrapolados para o futuro e
+ * dava para "bater" num kart que ainda estava metros à frente do que você via.
  */
 function predictContacts(me: KartPhysics, s: Snapshot, now: number) {
-  const lead = Math.min(0.25, (now - latestAt) / 1000 + rtt / 1000);
-  for (const k of s.karts) {
-    if (k.id === myId || k.finished) continue;
-    const vx = Math.sin(k.heading) * k.speed + k.pushX;
-    const vz = Math.cos(k.heading) * k.speed + k.pushZ;
+  const renderT = now - INTERP_DELAY;
+  for (const snap of s.karts) {
+    if (snap.id === myId || snap.finished) continue;
+    const k = interpolatedKart(snap.id, renderT);
+    if (!k) continue;
     const other: KartPhysics = {
-      x: k.x + vx * lead,
-      z: k.z + vz * lead,
+      x: k.x,
+      z: k.z,
       heading: k.heading,
       speed: k.speed,
       trackIndex: 0,
@@ -753,7 +754,28 @@ function objectMesh(type: "bola" | "banana" | "trello") {
   return g;
 }
 
+/** Posição de um item no mesmo tempo de desenho dos karts (interpolada entre snapshots). */
+function interpolatedObject(id: number, renderT: number): { x: number; z: number } | null {
+  let a: { t: number; s: Snapshot } | null = null;
+  let b: { t: number; s: Snapshot } | null = null;
+  for (let i = snapshots.length - 1; i >= 0; i--) {
+    if (snapshots[i].t <= renderT) {
+      a = snapshots[i];
+      b = snapshots[i + 1] ?? null;
+      break;
+    }
+  }
+  const oa = a?.s.objects.find((o) => o.id === id);
+  const ob = b?.s.objects.find((o) => o.id === id);
+  if (oa && ob && a && b) {
+    const f = Math.min(1, Math.max(0, (renderT - a.t) / (b.t - a.t || 1)));
+    return { x: oa.x + (ob.x - oa.x) * f, z: oa.z + (ob.z - oa.z) * f };
+  }
+  return oa ?? ob ?? null;
+}
+
 function syncObjects(s: Snapshot, time: number) {
+  const renderT = performance.now() - INTERP_DELAY;
   const ids = new Set(s.objects.map((o) => o.id));
   for (const [id, m] of objectViews) {
     if (!ids.has(id)) {
@@ -769,8 +791,10 @@ function syncObjects(s: Snapshot, time: number) {
       scene.add(m);
       objectViews.set(o.id, m);
     }
-    m.position.x += (o.x - m.position.x) * 0.5;
-    m.position.z += (o.z - m.position.z) * 0.5;
+    // Mesmo tempo de desenho dos karts: o item encosta no kart na tela quando acerta de verdade
+    const p = interpolatedObject(o.id, renderT) ?? o;
+    m.position.x = p.x;
+    m.position.z = p.z;
     if (o.type === "trello") {
       m.position.y = 1.4 + Math.sin(time * 6 + o.id) * 0.15;
       const card = m.getObjectByName("card");

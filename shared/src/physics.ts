@@ -54,9 +54,12 @@ export const PHYS = {
   wallBounce: 0.45,
   /** Distância mínima do centro do kart ao muro. */
   kartRadius: 1.5,
-  /** Formato de colisão entre karts: retângulo do tamanho do kart (meia largura/meio comprimento). */
-  kartHalfWidth: 1.15,
-  kartHalfLength: 1.85,
+  /**
+   * Caixa de colisão do kart (meia largura / meio comprimento), do tamanho do kart desenhado
+   * (2,68 × 3,9 m com as rodas). Usada nas batidas entre karts e no acerto dos itens.
+   */
+  kartHalfWidth: 1.3,
+  kartHalfLength: 1.92,
   /** Atrito entre karts encostados (segura o kart de deslizar pelo lado do outro). */
   contactFriction: 0.35,
   /** Quão rápido o empurrão some (1/s): o pneu "segura" o kart de novo. */
@@ -150,6 +153,71 @@ export function stepKart(k: KartPhysics, input: InputState, dt: number, track: T
 
 export function newKartPhysics(x: number, z: number, heading: number, trackIndex: number): KartPhysics {
   return { x, z, heading, speed: 0, trackIndex, spin: 0, boost: 0, offroad: false, pushX: 0, pushZ: 0, drive: false };
+}
+
+// ------------------------------------------------------------------ acerto de itens
+
+export interface Pose {
+  x: number;
+  z: number;
+  heading: number;
+}
+
+/** Ponto no espaço do kart: x = para a direita, z = para frente. */
+function toKartLocal(px: number, pz: number, k: Pose) {
+  const dx = px - k.x;
+  const dz = pz - k.z;
+  const fx = Math.sin(k.heading);
+  const fz = Math.cos(k.heading);
+  return { x: dx * fz - dz * fx, z: dx * fx + dz * fz };
+}
+
+/**
+ * O item (círculo de raio `r`) encostou no kart durante este passo?
+ * Teste contínuo: segue o caminho do item RELATIVO ao kart (pose do kart e posição do item
+ * no começo e no fim do passo) contra a caixa do kart aumentada pelo raio do item.
+ * Assim item rápido não "atravessa" e banana parada pega quem passa por cima dela.
+ */
+export function itemHitsKart(kartBefore: Pose, kartAfter: Pose, ox0: number, oz0: number, ox1: number, oz1: number, r: number): boolean {
+  const a = toKartLocal(ox0, oz0, kartBefore);
+  const b = toKartLocal(ox1, oz1, kartAfter);
+  const hx = PHYS.kartHalfWidth + r;
+  const hz = PHYS.kartHalfLength + r;
+  // Segmento a→b contra a caixa [-hx,hx]×[-hz,hz] (método das "lajes")
+  let t0 = 0;
+  let t1 = 1;
+  const d = [b.x - a.x, b.z - a.z];
+  const p = [a.x, a.z];
+  const h = [hx, hz];
+  for (let i = 0; i < 2; i++) {
+    if (Math.abs(d[i]) < 1e-9) {
+      if (p[i] < -h[i] || p[i] > h[i]) return false;
+      continue;
+    }
+    let ta = (-h[i] - p[i]) / d[i];
+    let tb = (h[i] - p[i]) / d[i];
+    if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta);
+    t1 = Math.min(t1, tb);
+    if (t0 > t1) return false;
+  }
+  // Cantos arredondados: perto da quina, confere a distância real até a caixa sem o raio
+  const t = t0;
+  const cx = a.x + d[0] * t;
+  const cz = a.z + d[1] * t;
+  const ex = Math.max(0, Math.abs(cx) - PHYS.kartHalfWidth);
+  const ez = Math.max(0, Math.abs(cz) - PHYS.kartHalfLength);
+  if (ex > 0 && ez > 0 && Math.hypot(ex, ez) > r) {
+    // Passou raspando a quina: confere alguns pontos do resto do caminho
+    for (let s = 1; s <= 4; s++) {
+      const tt = t0 + ((t1 - t0) * s) / 4;
+      const qx = Math.max(0, Math.abs(a.x + d[0] * tt) - PHYS.kartHalfWidth);
+      const qz = Math.max(0, Math.abs(a.z + d[1] * tt) - PHYS.kartHalfLength);
+      if (Math.hypot(qx, qz) <= r) return true;
+    }
+    return false;
+  }
+  return true;
 }
 
 // ------------------------------------------------------------------ batidas entre karts

@@ -13,6 +13,7 @@ import {
   gridPositions,
   ITEM_TUNING,
   itemBoxPositions,
+  itemHitsKart,
   LAPS,
   MAX_LAPS,
   MAX_RACERS,
@@ -34,6 +35,7 @@ import {
   type JoinOptions,
   type KartPhysics,
   type KartSnap,
+  type Pose,
   type ObjectSnap,
   type Phase,
   type PlayerInfo,
@@ -71,6 +73,8 @@ export interface Kart {
   speedFactor: number;
   /** Fumaça do narguilé na cara (s restantes). */
   smoke: number;
+  /** Pose no começo do passo da simulação (para o acerto contínuo dos itens). */
+  prev: Pose;
 }
 
 interface WorldObject {
@@ -87,6 +91,9 @@ interface WorldObject {
   trackIndex: number;
   /** Cartão do Trello: id do kart perseguido. */
   targetId?: string;
+  /** Posição no começo do passo (para o acerto contínuo). */
+  px: number;
+  pz: number;
 }
 
 let joinCounter = 0;
@@ -236,6 +243,7 @@ export class RaceRoom extends Room {
       brain: bot ? makeBotBrain(this.difficulty) : undefined,
       speedFactor: 1,
       smoke: 0,
+      prev: { x: g.x, z: g.z, heading: g.heading },
     };
   }
 
@@ -275,8 +283,10 @@ export class RaceRoom extends Room {
       this.objects.push({
         id: this.nextObjectId++,
         type: "trello",
-        x: k.x + fx * 2.6,
-        z: k.z + fz * 2.6,
+        x: k.x + fx * ITEM_TUNING.spawnOffset,
+        z: k.z + fz * ITEM_TUNING.spawnOffset,
+        px: k.x + fx * ITEM_TUNING.spawnOffset,
+        pz: k.z + fz * ITEM_TUNING.spawnOffset,
         vx: fx * v,
         vz: fz * v,
         life: ITEM_TUNING.trelloLifetime,
@@ -301,8 +311,10 @@ export class RaceRoom extends Room {
       this.objects.push({
         id: this.nextObjectId++,
         type: "bola",
-        x: k.x + fx * dir * 2.5,
-        z: k.z + fz * dir * 2.5,
+        x: k.x + fx * dir * ITEM_TUNING.spawnOffset,
+        z: k.z + fz * dir * ITEM_TUNING.spawnOffset,
+        px: k.x + fx * dir * ITEM_TUNING.spawnOffset,
+        pz: k.z + fz * dir * ITEM_TUNING.spawnOffset,
         vx: fx * dir * v,
         vz: fz * dir * v,
         life: ITEM_TUNING.ballLifetime,
@@ -318,6 +330,8 @@ export class RaceRoom extends Room {
         type: "banana",
         x: k.x + fx * d,
         z: k.z + fz * d,
+        px: k.x + fx * d,
+        pz: k.z + fz * d,
         vx: 0,
         vz: 0,
         life: ITEM_TUNING.bananaLifetime,
@@ -331,6 +345,8 @@ export class RaceRoom extends Room {
 
   private updateObjects(dt: number) {
     for (const o of this.objects) {
+      o.px = o.x;
+      o.pz = o.z;
       o.life -= dt;
       o.ownerGrace -= dt;
       if (o.type === "trello") {
@@ -372,8 +388,8 @@ export class RaceRoom extends Room {
       for (const kart of this.karts) {
         if (o.life <= 0) break;
         if (kart.id === o.ownerId && o.ownerGrace > 0) continue;
-        const d = Math.hypot(kart.phys.x - o.x, kart.phys.z - o.z);
-        if (d < ITEM_TUNING.hitRadius) {
+        // Acerto contínuo contra a caixa do kart (não deixa item "atravessar")
+        if (itemHitsKart(kart.prev, kart.phys, o.px, o.pz, o.x, o.z, ITEM_TUNING.objectRadius[o.type])) {
           o.life = 0;
           if (kart.phys.boost <= 0) {
             kart.phys.spin = ITEM_TUNING.hitSpin;
@@ -517,6 +533,7 @@ export class RaceRoom extends Room {
         kart.bot || kart.finished
           ? botInput(kart, this.karts, this.objects, track, dt, (b) => this.useItem(kart, b), this.difficulty)
           : kart.input;
+      kart.prev = { x: kart.phys.x, z: kart.phys.z, heading: kart.phys.heading };
       const prevIndex = kart.phys.trackIndex;
       stepKart(kart.phys, input, dt, track, kart.speedFactor);
       this.updateLap(kart, prevIndex);
