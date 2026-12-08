@@ -147,3 +147,15 @@ Pendências:
   - correm no mesmo ritmo dos jogadores.
 - "Vácuo": bot muito atrás do melhor jogador acelera até +3,5% (Difícil) ou +6% (Insano). Bot muito na frente segura só 40% disso.
 - Benchmark offline: `npm run bench:bots -w server -- dificil` (com `FIX=1`, todos correm no mesmo ritmo). Tempos de 2 voltas na pista atual: Normal ~94 s, Difícil ~87 s, Insano ~86 s.
+
+## Veículos de meme (07/12/2026)
+- Cada piloto tem um `vehicle` em `shared/src/characters.ts`. Todos usam a mesma física e o mesmo tamanho; muda só o visual (`client/src/vehicles.ts`).
+  - Tio Cleiton: **jet ski**, de cueca samba-canção com a calça arriada (meme de baixar as calças para andar de jet ski).
+  - Gabriel: **privada** sobre rodas, de calça arriada, com rolo de papel e desentupidor de antena.
+  - Zela: **hambúrguer** com rodas de anel de cebola e bandeirinha "X-ZELA". O Zela está gordinho (barrigão e papada).
+  - Frantchelle: kart padrão, **vestido de gorila**. O apelido "gorilão" vem de ele ser alto e peludo. Usa uma fantasia peluda com o rosto à mostra no capuz e a máscara levantada na cabeça (roupa `"gorila"`).
+  - Luiz Felipe: kart padrão.
+- Opções novas em `look`: `belly`, `doubleChin`, `pantsDown` e roupas `"cueca"` e `"gorila"`.
+- Tamanho visual: `normalizeSize` (em `client/src/kartModel.ts`) mede cada veículo de meme e ajusta a escala para ocupar a mesma área do kart padrão (no máximo 2,7 × 3,9 m). A caixa de colisão e o raio de acerto dos itens são iguais para todos.
+- Câmera de perseguição mais alta (`CHASE_CAMERA`): 5,2 m de altura, 8,2 m atrás, olhando 9 m à frente. Os bonecos não tapam mais a pista.
+- O jet ski não tem mais rastro de espuma; a poça d'água é do tamanho do casco.

@@ -5,7 +5,7 @@
  */
 import * as THREE from "three";
 import { CHARACTERS } from "@plasoft/shared";
-import { animateSmoke, buildKart } from "./kartModel";
+import { animateSmoke, buildKart, CHASE_CAMERA } from "./kartModel";
 import { portrait } from "./portraits";
 
 const params = new URLSearchParams(location.search);
@@ -53,8 +53,11 @@ function placeCamera() {
   }
   if (view === "chase") {
     // Mesma câmera do jogo, atrás do kart do meio
-    camera.position.set(0, 3.4, -7.5);
-    camera.lookAt(0, 1.3, 4);
+    // ?only=N põe a câmera atrás do piloto N
+    const i = params.has("only") ? Number(params.get("only")) : 2;
+    const x = (i - (CHARACTERS.length - 1) / 2) * 3.6;
+    camera.position.set(x, CHASE_CAMERA.height, -CHASE_CAMERA.back);
+    camera.lookAt(x, CHASE_CAMERA.lookHeight, CHASE_CAMERA.lookAhead);
     camera.fov = 70;
     camera.updateProjectionMatrix();
     return;
@@ -90,6 +93,7 @@ const faceCam = new THREE.PerspectiveCamera(28, 1, 0.1, 100);
 const smokeOn = params.get("smoke") === "1";
 
 renderer.setAnimationLoop((t) => {
+  for (const k of karts) k.animate?.(t / 1000, 0);
   if (smokeOn) for (const k of karts) {
     k.smokeCloud.visible = true;
     animateSmoke(k.smokeCloud, t / 1000, 1);

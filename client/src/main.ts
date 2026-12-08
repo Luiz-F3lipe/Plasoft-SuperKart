@@ -27,7 +27,7 @@ import {
   type KartSnap,
   type Snapshot,
 } from "@plasoft/shared";
-import { animateSmoke, buildKart, type KartView } from "./kartModel";
+import { animateSmoke, buildKart, CHASE_CAMERA, type KartView } from "./kartModel";
 import { portrait } from "./portraits";
 import { ALL_ITEM_ICONS, itemIconHtml } from "./itemIcons";
 import { showcase } from "./showcase";
@@ -961,6 +961,7 @@ function frame() {
       view.body.rotation.y = spin > 0 ? spin * 14 : 0;
       view.body.position.y = Math.sin(elapsed * 30) * 0.02 * Math.min(1, Math.abs(speed) / 10);
       for (const w of view.wheels) w.rotation.x += (speed * dt) / 0.42;
+      view.animate?.(elapsed, speed);
       for (const fw of view.frontWheels) fw.rotation.y += (steer * 0.4 - fw.rotation.y) * 0.3;
       view.boostFlame.visible = boost > 0;
       if (boost > 0) view.boostFlame.scale.setScalar(0.8 + Math.random() * 0.5);
@@ -981,10 +982,10 @@ function frame() {
       target.root.visible = !back;
       const desired = back
         ? new THREE.Vector3(p.x + fx * 0.5, 2.6, p.z + fz * 0.5)
-        : new THREE.Vector3(p.x - fx * 7.5, 3.4, p.z - fz * 7.5);
+        : new THREE.Vector3(p.x - fx * CHASE_CAMERA.back, CHASE_CAMERA.height, p.z - fz * CHASE_CAMERA.back);
       const look = back
         ? new THREE.Vector3(p.x - fx * 12, 1.4, p.z - fz * 12)
-        : new THREE.Vector3(p.x + fx * 4, 1.3, p.z + fz * 4);
+        : new THREE.Vector3(p.x + fx * CHASE_CAMERA.lookAhead, CHASE_CAMERA.lookHeight, p.z + fz * CHASE_CAMERA.lookAhead);
       const snap = back !== (camera.userData.back ?? false);
       camera.userData.back = back;
       camPos.lerp(desired, snap || back ? 1 : 1 - Math.pow(0.0005, dt));

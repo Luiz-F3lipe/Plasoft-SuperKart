@@ -22,7 +22,20 @@ export type HairStyle =
 export type BeardStyle = "nenhuma" | "cheia" | "curta" | "cavanhaque";
 export type EyeStyle = "aberto" | "sorrindo";
 export type MouthStyle = "sorrisao" | "sorriso" | "neutro";
-export type OutfitStyle = "camiseta" | "camisa" | "jaqueta";
+/**
+ * "cueca" = sem camisa e sem calça (só de cueca samba-canção).
+ * "gorila" = fantasia de gorila peluda, com o rosto à mostra e a máscara levantada na cabeça.
+ */
+export type OutfitStyle = "camiseta" | "camisa" | "jaqueta" | "cueca" | "gorila";
+
+/**
+ * Veículo do piloto (todos têm a mesma física e o mesmo tamanho; muda só o visual).
+ * - kart: kart padrão nas cores do piloto
+ * - jetski: jet ski (meme do Tio Cleiton)
+ * - privada: vaso sanitário sobre rodas (meme do Gabriel)
+ * - hamburguer: hambúrguer com rodas de anel de cebola (meme do Zela)
+ */
+export type VehicleStyle = "kart" | "jetski" | "privada" | "hamburguer";
 
 export interface CharacterLook {
   skin: string;
@@ -45,6 +58,12 @@ export interface CharacterLook {
   cheeks: boolean;
   /** Largura do corpo (1 = normal). */
   build: number;
+  /** Barriga (0 = nenhuma, 1 = barrigão). */
+  belly?: number;
+  /** Papada. */
+  doubleChin?: boolean;
+  /** Calça arriada nos tornozelos (pernas de fora). */
+  pantsDown?: boolean;
   outfit: {
     style: OutfitStyle;
     color: string;
@@ -69,6 +88,7 @@ export interface CharacterDef {
   accentColor: string;
   /** Número pintado no bico do kart. */
   number: number;
+  vehicle: VehicleStyle;
   look: CharacterLook;
 }
 
@@ -79,6 +99,8 @@ export const CHARACTERS: CharacterDef[] = [
     kartColor: "#d62828",
     accentColor: "#f4f4f4",
     number: 1,
+    // Meme: baixou as calças para andar de jet ski
+    vehicle: "jetski",
     look: {
       skin: "#f0c4a2",
       hair: "#2b1a12",
@@ -92,7 +114,9 @@ export const CHARACTERS: CharacterDef[] = [
       head: { w: 1.08, h: 1.02, d: 1 },
       cheeks: true,
       build: 1.05,
-      outfit: { style: "camiseta", color: "#c9c9c9", detail: "#c0392b", pants: "#2f3b52" },
+      outfit: { style: "cueca", color: "#ffffff", detail: "#e63946", pants: "#3a5d8f" },
+      pantsDown: true,
+      belly: 0.35,
     },
   },
   {
@@ -101,6 +125,8 @@ export const CHARACTERS: CharacterDef[] = [
     kartColor: "#2f7be6",
     accentColor: "#ffd23f",
     number: 2,
+    // Meme: sempre para de trabalhar para ir ao banheiro
+    vehicle: "privada",
     look: {
       skin: "#dcaa84",
       hair: "#1c1410",
@@ -115,6 +141,7 @@ export const CHARACTERS: CharacterDef[] = [
       cheeks: false,
       build: 1.2,
       outfit: { style: "jaqueta", color: "#1f2a44", detail: "#151515", pants: "#22252b" },
+      pantsDown: true,
     },
   },
   {
@@ -123,6 +150,8 @@ export const CHARACTERS: CharacterDef[] = [
     kartColor: "#2a9d3f",
     accentColor: "#111111",
     number: 3,
+    // Meme: hambúrguer (e o Zela gordinho)
+    vehicle: "hamburguer",
     look: {
       skin: "#efc6ad",
       hair: "#5b4331",
@@ -133,9 +162,11 @@ export const CHARACTERS: CharacterDef[] = [
       brows: 1.3,
       mouth: "neutro",
       nose: 1.3,
-      head: { w: 0.98, h: 1.1, d: 1 },
-      cheeks: false,
-      build: 0.95,
+      head: { w: 1.12, h: 1.08, d: 1.04 },
+      cheeks: true,
+      build: 1.55,
+      belly: 1,
+      doubleChin: true,
       outfit: { style: "camiseta", color: "#3d4752", pants: "#2b2f36" },
     },
   },
@@ -145,6 +176,7 @@ export const CHARACTERS: CharacterDef[] = [
     kartColor: "#7b2cbf",
     accentColor: "#ffb703",
     number: 4,
+    vehicle: "kart",
     look: {
       skin: "#a8704c",
       hair: "#141010",
@@ -157,8 +189,9 @@ export const CHARACTERS: CharacterDef[] = [
       nose: 1.1,
       head: { w: 1, h: 1.06, d: 1 },
       cheeks: true,
-      build: 1,
-      outfit: { style: "camisa", color: "#161616", detail: "#2a2a2a", pants: "#1d1d1d" },
+      // Apelido "gorilão": alto e peludo → fantasia de gorila
+      build: 1.3,
+      outfit: { style: "gorila", color: "#2a2a2e", detail: "#6b6b72", pants: "#2a2a2e" },
     },
   },
   {
@@ -167,6 +200,7 @@ export const CHARACTERS: CharacterDef[] = [
     kartColor: "#a4133c",
     accentColor: "#d9d9d9",
     number: 5,
+    vehicle: "kart",
     look: {
       skin: "#ddb08f",
       hair: "#1b1411",

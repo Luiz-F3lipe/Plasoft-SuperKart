@@ -149,25 +149,62 @@ export function buildDriver(ch: CharacterDef, hands = new THREE.Vector3(0, 0.38,
   const root = new THREE.Group();
 
   const skin = mat(L.skin);
-  const outfitMat = L.outfit.floral
-    ? new THREE.MeshStandardMaterial({ color: "#ffffff", map: floralTexture(L.outfit.color, L.outfit.detail ?? shade(L.outfit.color, 0.6)), roughness: 0.7 })
-    : mat(L.outfit.color, { roughness: 0.85 });
+  const shirtless = L.outfit.style === "cueca";
+  const gorilla = L.outfit.style === "gorila";
+  const furMat = mat(L.outfit.color, { roughness: 1 });
+  const outfitMat = shirtless
+    ? skin
+    : gorilla
+      ? furMat
+    : L.outfit.floral
+      ? new THREE.MeshStandardMaterial({ color: "#ffffff", map: floralTexture(L.outfit.color, L.outfit.detail ?? shade(L.outfit.color, 0.6)), roughness: 0.7 })
+      : mat(L.outfit.color, { roughness: 0.85 });
+  const fat = Math.max(0, L.build - 1);
 
   // ---------------------------------------------------------------- corpo
   const bw = L.build;
   const torso = mesh(new THREE.CapsuleGeometry(0.4, 0.38, 6, 14), outfitMat);
-  torso.scale.set(1.1 * bw, 1, 0.78 * Math.min(1.15, bw));
+  torso.scale.set(1.1 * bw, 1 + fat * 0.15, 0.78 * Math.min(1.15 + fat * 0.6, bw));
   torso.position.set(0, 0.6, 0);
   root.add(torso);
 
-  // Pernas (aparecem pouco, sentado no kart)
-  const pants = mat(L.outfit.pants, { roughness: 0.9 });
-  for (const s of [-1, 1]) {
-    root.add(limb(new THREE.Vector3(0.2 * s, 0.2, 0.1), new THREE.Vector3(0.24 * s, 0.25, 0.85), 0.17, pants));
+  // Barriga
+  const belly = L.belly ?? 0;
+  if (belly > 0) {
+    const r = 0.3 + belly * 0.22;
+    const pança = mesh(new THREE.SphereGeometry(r, 20, 16), outfitMat);
+    pança.scale.set(1.15 * Math.max(1, bw * 0.8), 0.95, 1);
+    pança.position.set(0, 0.42, 0.2 + belly * 0.18);
+    root.add(pança);
+    if (shirtless) {
+      const umbigo = mesh(new THREE.SphereGeometry(0.03, 6, 6), mat(shade(L.skin, 0.6)), false);
+      umbigo.position.set(0, 0.36, pança.position.z + r * 0.98);
+      root.add(umbigo);
+    }
   }
 
-  const neckTop = 1.2;
-  const neck = mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.3, 10), skin);
+  // Pernas (aparecem pouco, sentado). Calça arriada/cueca: pernas de fora + calça amontoada no tornozelo.
+  const pants = mat(L.outfit.pants, { roughness: 0.9 });
+  const bareLegs = L.pantsDown || shirtless;
+  const legR = 0.17 + fat * 0.08;
+  for (const s of [-1, 1]) {
+    const hip = new THREE.Vector3((0.2 + fat * 0.08) * s, 0.2, 0.1);
+    const foot = new THREE.Vector3((0.24 + fat * 0.08) * s, 0.25, 0.85);
+    root.add(limb(hip, foot, legR, bareLegs ? skin : pants));
+    if (L.pantsDown) {
+      const bunch = mesh(new THREE.TorusGeometry(legR + 0.04, 0.09, 8, 14), pants);
+      bunch.position.copy(foot).add(new THREE.Vector3(0, 0, -0.08));
+      bunch.scale.set(1, 1, 2.2);
+      root.add(bunch);
+      const cuff = mesh(new THREE.TorusGeometry(legR + 0.06, 0.07, 8, 14), mat(shade(L.outfit.pants, 0.8)));
+      cuff.position.copy(foot).add(new THREE.Vector3(0, 0, 0.06));
+      root.add(cuff);
+    }
+  }
+  if (shirtless) addUnderwear(root, L, mat, bw, fat);
+
+  const neckTop = 1.2 + fat * 0.08;
+  const neck = mesh(new THREE.CylinderGeometry(0.16 + fat * 0.1, 0.18 + fat * 0.12, 0.3, 10), skin);
   neck.position.set(0, neckTop - 0.1, 0.02);
   root.add(neck);
 
@@ -176,14 +213,16 @@ export function buildDriver(ch: CharacterDef, hands = new THREE.Vector3(0, 0.38,
     const shoulder = new THREE.Vector3(0.44 * bw * s, 0.92, 0.02);
     const elbow = new THREE.Vector3(0.5 * bw * s, 0.62, 0.45);
     const hand = new THREE.Vector3(hands.x + 0.26 * s, hands.y, hands.z);
-    root.add(limb(shoulder, elbow, 0.13, outfitMat));
-    root.add(limb(elbow, hand, 0.115, outfitMat));
-    const h = mesh(new THREE.SphereGeometry(0.12, 10, 8), skin);
+    root.add(limb(shoulder, elbow, 0.13 + fat * 0.07, outfitMat));
+    root.add(limb(elbow, hand, 0.115 + fat * 0.06, outfitMat));
+    // Fantasia de gorila: mãozona de couro escuro
+    const h = gorilla ? mesh(new THREE.SphereGeometry(0.17, 10, 8), mat("#3a3a40", { roughness: 0.9 })) : mesh(new THREE.SphereGeometry(0.12, 10, 8), skin);
     h.position.copy(hand);
     root.add(h);
   }
 
   addOutfitDetails(root, L, mat, bw);
+  if (gorilla) addGorillaSuit(root, L, mat, bw, rnd);
 
   // ---------------------------------------------------------------- cabeça
   const a = R * L.head.w;
@@ -210,6 +249,14 @@ export function buildDriver(ch: CharacterDef, hands = new THREE.Vector3(0, 0.38,
     inner.scale.set(0.3, 1, 0.7);
     inner.position.copy(ear.position).add(new THREE.Vector3(0.035 * s, 0, 0.01));
     head.add(inner);
+  }
+
+  // Papada
+  if (L.doubleChin) {
+    const chin = mesh(new THREE.SphereGeometry(1, 20, 14), skin);
+    chin.scale.set(a * 0.6, b * 0.24, c * 0.5);
+    chin.position.set(0, -b * 0.78, c * 0.36);
+    head.add(chin);
   }
 
   // Bochechas
@@ -249,7 +296,8 @@ export function buildDriver(ch: CharacterDef, hands = new THREE.Vector3(0, 0.38,
 
   addBeard(head, F, L, mat);
   addMouth(head, F, L, mat);
-  addHair(head, F, L, mat, rnd);
+  if (gorilla) addGorillaHood(head, F, L, mat, rnd);
+  else addHair(head, F, L, mat, rnd);
   if (L.sunglasses) addSunglasses(head, F, L.sunglasses, mat);
 
   return { root, head, headY };
@@ -532,6 +580,153 @@ function sideburns(head: THREE.Group, F: HeadFrame, m: THREE.Material, len: numb
 }
 
 // ------------------------------------------------------------------ roupa e acessórios
+
+/** Fantasia de gorila: peitoral prateado e tufos de pelo nos ombros e braços. */
+function addGorillaSuit(root: THREE.Group, L: CharacterLook, mat: ReturnType<typeof makeMats>, bw: number, rnd: () => number) {
+  const chestZ = 0.33 * Math.min(1.6, bw);
+  const chest = mesh(new THREE.SphereGeometry(1, 20, 14), mat(L.outfit.detail ?? "#6b6b72", { roughness: 0.85 }));
+  chest.scale.set(0.34 * bw, 0.3, 0.12);
+  chest.position.set(0, 0.72, chestZ - 0.02);
+  root.add(chest);
+  // Tufos de pelo (cones pequenos) espalhados pelos ombros e costas
+  const tuftGeo = new THREE.ConeGeometry(0.06, 0.18, 5);
+  const tufts = new THREE.InstancedMesh(tuftGeo, mat(L.outfit.color, { roughness: 1 }), 70);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  for (let i = 0; i < 70; i++) {
+    const a = rnd() * Math.PI * 2;
+    const y = 0.45 + rnd() * 0.6;
+    const r = 0.42 * bw;
+    const pos = new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r * 0.8 - 0.02);
+    // Não cobre o peitoral da frente
+    if (pos.z > chestZ * 0.6 && Math.abs(pos.x) < 0.28 * bw) continue;
+    const out = new THREE.Vector3(pos.x, 0.25, pos.z).normalize();
+    q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), out);
+    m.compose(pos, q, new THREE.Vector3(1, 0.8 + rnd() * 0.6, 1));
+    tufts.setMatrixAt(i, m);
+  }
+  tufts.castShadow = true;
+  root.add(tufts);
+}
+
+/**
+ * Capuz da fantasia de gorila: pelo em volta do rosto (cobre cabelo e orelhas) e
+ * a máscara de gorila levantada no alto da cabeça, como um boné.
+ */
+function addGorillaHood(head: THREE.Group, F: HeadFrame, L: CharacterLook, mat: ReturnType<typeof makeMats>, rnd: () => number) {
+  const fur = mat(L.outfit.color, { roughness: 1, side: THREE.DoubleSide });
+  // Capuz: calota grande deixando o rosto livre
+  // Abertura de ~50° virada para a frente (levemente para baixo): o rosto inteiro aparece
+  const hood = mesh(new THREE.SphereGeometry(1, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.72).rotateX(-1.45), fur);
+  hood.scale.set(F.a * 1.16, F.b * 1.12, F.c * 1.14);
+  head.add(hood);
+  // Borda peluda em volta do rosto
+  const rim = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), fur, 26);
+  const m = new THREE.Matrix4();
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2;
+    const p = F.point(Math.sin(a) * 0.86, Math.cos(a) * 0.82 - 0.05, 0.14);
+    const s = 0.09 + rnd() * 0.05;
+    m.compose(p, new THREE.Quaternion().setFromEuler(new THREE.Euler(i, i * 2, 0)), new THREE.Vector3(s, s, s));
+    rim.setMatrixAt(i, m);
+  }
+  head.add(rim);
+
+  // Máscara de gorila levantada no topo da cabeça
+  const mask = new THREE.Group();
+  const face = mat("#3b3b42", { roughness: 0.9 });
+  const muzzleMat = mat("#55555d", { roughness: 0.85 });
+  const dome = mesh(new THREE.SphereGeometry(0.42, 18, 14), fur);
+  dome.scale.set(1.1, 0.85, 0.9);
+  mask.add(dome);
+  const brow = mesh(new THREE.CapsuleGeometry(0.09, 0.42, 4, 10), face);
+  brow.rotation.z = Math.PI / 2;
+  brow.position.set(0, 0.06, 0.34);
+  mask.add(brow);
+  const muzzle = mesh(new THREE.SphereGeometry(0.26, 16, 12), muzzleMat);
+  muzzle.scale.set(1.25, 0.8, 0.8);
+  muzzle.position.set(0, -0.16, 0.32);
+  mask.add(muzzle);
+  for (const s of [-1, 1]) {
+    const nostril = mesh(new THREE.SphereGeometry(0.05, 8, 6), mat("#141416"), false);
+    nostril.position.set(0.08 * s, -0.08, 0.53);
+    mask.add(nostril);
+    const eye = mesh(new THREE.SphereGeometry(0.055, 8, 6), mat("#0c0c0d", { roughness: 0.3 }), false);
+    eye.position.set(0.15 * s, 0.0, 0.4);
+    mask.add(eye);
+    const ear = mesh(new THREE.SphereGeometry(0.09, 8, 6), face);
+    ear.scale.set(0.5, 1, 0.8);
+    ear.position.set(0.45 * s, -0.02, 0.02);
+    mask.add(ear);
+  }
+  const mouth = mesh(new THREE.CapsuleGeometry(0.025, 0.2, 2, 6), mat("#141416"), false);
+  mouth.rotation.z = Math.PI / 2;
+  mouth.position.set(0, -0.27, 0.5);
+  mask.add(mouth);
+  mask.position.set(0, F.b * 1.02, -F.c * 0.08);
+  mask.rotation.x = -0.75; // olhando para cima/frente, como máscara levantada
+  head.add(mask);
+}
+
+/** Textura da samba-canção: fundo branco com coraçõezinhos. */
+let boxerTex: THREE.CanvasTexture | null = null;
+function boxerTexture(base: string, heart: string) {
+  if (boxerTex) return boxerTex;
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d")!;
+  g.fillStyle = base;
+  g.fillRect(0, 0, 128, 128);
+  g.fillStyle = heart;
+  for (let y = 0; y < 4; y++)
+    for (let x = 0; x < 4; x++) {
+      const cx = x * 32 + (y % 2) * 16 + 8;
+      const cy = y * 32 + 12;
+      g.beginPath();
+      g.moveTo(cx, cy + 9);
+      g.bezierCurveTo(cx - 12, cy, cx - 6, cy - 9, cx, cy - 3);
+      g.bezierCurveTo(cx + 6, cy - 9, cx + 12, cy, cx, cy + 9);
+      g.fill();
+    }
+  boxerTex = new THREE.CanvasTexture(c);
+  boxerTex.colorSpace = THREE.SRGBColorSpace;
+  boxerTex.wrapS = boxerTex.wrapT = THREE.RepeatWrapping;
+  boxerTex.repeat.set(2, 1);
+  return boxerTex;
+}
+
+/** Cueca samba-canção + pelinho no peito (para quem está "só de cueca"). */
+function addUnderwear(root: THREE.Group, L: CharacterLook, mat: ReturnType<typeof makeMats>, bw: number, fat: number) {
+  const boxer = new THREE.MeshStandardMaterial({ map: boxerTexture(L.outfit.color, L.outfit.detail ?? "#e63946"), roughness: 0.9 });
+  const hips = mesh(new THREE.SphereGeometry(1, 20, 14), boxer);
+  hips.scale.set(0.52 * bw + fat * 0.1, 0.3, 0.42 + fat * 0.1);
+  hips.position.set(0, 0.24, 0.08);
+  root.add(hips);
+  // Pernas da samba-canção
+  for (const s of [-1, 1]) {
+    const leg = mesh(new THREE.CylinderGeometry(0.22 + fat * 0.08, 0.2 + fat * 0.08, 0.38, 14), boxer);
+    leg.rotation.x = Math.PI / 2 - 0.05;
+    leg.position.set((0.21 + fat * 0.08) * s, 0.22, 0.33);
+    root.add(leg);
+  }
+  const band = mesh(new THREE.TorusGeometry(0.46 * bw, 0.04, 6, 24), mat("#f4f4f4"));
+  band.rotation.x = Math.PI / 2;
+  band.scale.set(1, 0.85, 1);
+  band.position.set(0, 0.42, 0.06);
+  root.add(band);
+  // Pelinho no peito (discreto: pontinhos espalhados, cor misturada com a pele)
+  const hair = mat(mix(L.hair, L.skin, 0.35), { roughness: 1 });
+  const rnd = seeded("peito");
+  for (let i = 0; i < 16; i++) {
+    const tuft = mesh(new THREE.SphereGeometry(0.022, 5, 4), hair, false);
+    const x = (rnd() - 0.5) * 0.34;
+    const y = 0.74 + rnd() * 0.22 - Math.abs(x) * 0.3;
+    tuft.scale.set(1, 1.6, 0.5);
+    tuft.rotation.z = (rnd() - 0.5) * 1.2;
+    tuft.position.set(x, y, 0.32 * Math.min(1.15, bw) + 0.015);
+    root.add(tuft);
+  }
+}
 
 function addOutfitDetails(root: THREE.Group, L: CharacterLook, mat: ReturnType<typeof makeMats>, bw: number) {
   const o = L.outfit;

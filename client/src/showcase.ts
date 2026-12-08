@@ -151,6 +151,7 @@ function loop(t: number) {
   if (!dragging) angle += dt * (0.9 + pop * 6);
   pop = Math.max(0, pop - dt * 1.6);
   turntable.rotation.y = angle;
+  current?.view.animate?.(t / 1000, 0);
   turntable.position.y = Math.sin(pop * Math.PI) * 0.35;
   renderer.render(scene, camera);
   requestAnimationFrame(loop);

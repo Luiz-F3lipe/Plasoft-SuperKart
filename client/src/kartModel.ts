@@ -6,17 +6,20 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { getCharacter, type CharacterDef } from "@plasoft/shared";
 import { buildDriver } from "./caricature";
+import { buildBurger, buildJetski, buildToilet, type VehicleParts } from "./vehicles";
 
 export interface KartView {
   root: THREE.Group;
   /** Parte que gira quando o kart é atingido. */
   body: THREE.Group;
-  wheels: THREE.Mesh[];
+  wheels: THREE.Object3D[];
   frontWheels: THREE.Group[];
   boostFlame: THREE.Object3D;
   /** Nuvem do narguilé em volta da cabeça (visível para todo mundo). */
   smokeCloud: THREE.Group;
   nameTag: THREE.Sprite;
+  /** Animação própria do veículo (água do jet ski, papel higiênico…). */
+  animate?: (t: number, speed: number) => void;
 }
 
 const SMOKE_GEO = new THREE.IcosahedronGeometry(1, 1);
@@ -125,7 +128,66 @@ export function makeNameTag(text: string, bg: string, bot: boolean): THREE.Sprit
 export const DRIVER_SEAT = new THREE.Vector3(0, 0.62, -0.45);
 export const DRIVER_SCALE = 0.85;
 
-/** Só o kart (sem piloto). */
+/** Veículo do piloto: kart padrão ou um dos veículos de meme. */
+export function buildVehicle(ch: CharacterDef): VehicleParts {
+  if (ch.vehicle === "kart") return standardVehicle(ch);
+  const parts = ch.vehicle === "jetski" ? buildJetski(ch) : ch.vehicle === "privada" ? buildToilet(ch) : buildBurger(ch);
+  return normalizeSize(parts, ch);
+}
+
+function standardVehicle(ch: CharacterDef): VehicleParts {
+  return { ...buildKartBody(ch), seat: DRIVER_SEAT.clone(), hands: new THREE.Vector3(0, 1.04, 0.48) };
+}
+
+/** Área ocupada (largura em x, comprimento em z) pelas partes visíveis do veículo. */
+function footprint(obj: THREE.Object3D, skip: THREE.Object3D) {
+  obj.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  obj.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !m.geometry) return;
+    // Chama do turbo não conta
+    for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === skip) return;
+    m.geometry.computeBoundingBox();
+    box.union(m.geometry.boundingBox!.clone().applyMatrix4(m.matrixWorld));
+  });
+  return { w: box.max.x - box.min.x, l: box.max.z - box.min.z, cz: (box.max.z + box.min.z) / 2 };
+}
+
+let standardSize: { w: number; l: number } | null = null;
+
+/**
+ * Deixa o veículo de meme com o mesmo tamanho (largura × comprimento) do kart padrão,
+ * para nenhum parecer alvo maior. A física já é igual para todos; isto é só visual.
+ */
+function normalizeSize(parts: VehicleParts, ch: CharacterDef): VehicleParts {
+  if (!standardSize) {
+    const std = standardVehicle(ch);
+    standardSize = footprint(std.body, std.boostFlame);
+  }
+  const f = footprint(parts.body, parts.boostFlame);
+  const k = Math.max(0.7, Math.min(1.15, Math.min(standardSize.w / f.w, standardSize.l / f.l)));
+  const inner = parts.body;
+  inner.scale.setScalar(k);
+  inner.position.z = -f.cz * k; // centraliza no mesmo lugar do kart
+  const outer = new THREE.Group();
+  outer.add(inner);
+  const shift = (v: THREE.Vector3) => v.clone().multiplyScalar(k).add(new THREE.Vector3(0, 0, -f.cz * k));
+  return { ...parts, body: outer, seat: shift(parts.seat), hands: shift(parts.hands) };
+}
+
+/** Câmera de perseguição (atrás e acima do kart), usada no jogo e na prévia. */
+export const CHASE_CAMERA = {
+  /** Distância atrás do kart. */
+  back: 8.2,
+  /** Altura da câmera. */
+  height: 5.2,
+  /** Ponto para onde ela olha: à frente do kart, nesta altura. */
+  lookAhead: 9,
+  lookHeight: 1.6,
+};
+
+/** Só o kart padrão (sem piloto). */
 export function buildKartBody(ch: CharacterDef) {
   const body = new THREE.Group();
   const paint = new THREE.MeshStandardMaterial({ color: ch.kartColor, roughness: 0.35, metalness: 0.15 });
@@ -236,22 +298,23 @@ export function buildKartBody(ch: CharacterDef) {
 export function buildKart(characterId: string, name: string, bot: boolean): KartView {
   const ch = getCharacter(characterId);
   const root = new THREE.Group();
-  const { body, wheels, frontWheels, boostFlame } = buildKartBody(ch);
+  const { body, wheels, frontWheels, boostFlame, seat, hands: wheelPos, animate } = buildVehicle(ch);
   root.add(body);
 
   // Volante em coordenadas do piloto (para as mãos)
-  const hands = new THREE.Vector3(0, 1.04, 0.48).sub(DRIVER_SEAT).divideScalar(DRIVER_SCALE);
+  const hands = wheelPos.clone().sub(seat).divideScalar(DRIVER_SCALE);
   const driver = buildDriver(ch, hands);
-  driver.root.position.copy(DRIVER_SEAT);
+  driver.root.position.copy(seat);
   driver.root.scale.setScalar(DRIVER_SCALE);
   body.add(driver.root);
 
   const smokeCloud = buildSmokeCloud();
   body.add(smokeCloud);
+  smokeCloud.position.y = seat.y - DRIVER_SEAT.y; // acompanha a altura da cabeça em cada veículo
 
   const nameTag = makeNameTag(name, ch.kartColor, bot);
-  nameTag.position.set(0, 4.3, 0);
+  nameTag.position.set(0, seat.y + 3.7, 0);
   root.add(nameTag);
 
-  return { root, body, wheels, frontWheels, boostFlame, smokeCloud, nameTag };
+  return { root, body, wheels, frontWheels, boostFlame, smokeCloud, nameTag, animate };
 }
