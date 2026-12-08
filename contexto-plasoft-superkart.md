@@ -136,3 +136,14 @@ Pendências:
   - Prédio da sede (Rua Josefina Amorim, 45, Lages/SC), modelado a partir das fotos do site, na reta de largada.
   - Arquibancada com torcida, 12 outdoors, logo gigante na grama e serra ao fundo.
 - Muros, pórtico e faixa da largada nas cores da marca.
+
+## Bots com dificuldade (07/12/2026)
+- O anfitrião escolhe no lobby: **Normal** (a IA antiga), **Difícil** (padrão) ou **Insano**. Ajuste fino em `DIFFICULTY_TUNING`, em `server/src/bot.ts`.
+- No Difícil e no Insano, os bots:
+  - seguem o traçado de piloto (abre, fecha no ápice, abre);
+  - freiam antes de curva fechada quando estão no turbo;
+  - desviam de banana e de kart lento ou parado;
+  - usam itens na hora certa: bola com alguém na mira, banana com alguém atrás, café na reta;
+  - correm no mesmo ritmo dos jogadores.
+- "Vácuo": bot muito atrás do melhor jogador acelera até +3,5% (Difícil) ou +6% (Insano). Bot muito na frente segura só 40% disso.
+- Benchmark offline: `npm run bench:bots -w server -- dificil` (com `FIX=1`, todos correm no mesmo ritmo). Tempos de 2 voltas na pista atual: Normal ~94 s, Difícil ~87 s, Insano ~86 s.

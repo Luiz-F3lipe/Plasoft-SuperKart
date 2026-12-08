@@ -1,6 +1,7 @@
 /** Mensagens trocadas entre cliente e servidor (JSON simples via Colyseus). */
 import type { InputState } from "./physics.js";
 import type { ItemType } from "./items.js";
+import type { Difficulty } from "./constants.js";
 
 export type Phase = "lobby" | "countdown" | "racing" | "results";
 
@@ -18,6 +19,8 @@ export interface ClientMessages {
   start: { racers: number };
   /** Só o anfitrião, no lobby: número de voltas da próxima corrida. */
   setLaps: { laps: number };
+  /** Só o anfitrião, no lobby: dificuldade dos bots. */
+  setDifficulty: { difficulty: Difficulty };
   /** Só o anfitrião: voltar ao lobby. */
   backToLobby: undefined;
   /** Trocar personagem no lobby. */
@@ -79,6 +82,8 @@ export interface Snapshot {
   raceTime: number;
   /** Voltas da corrida atual (no lobby: da próxima corrida). */
   laps: number;
+  /** Dificuldade dos bots. */
+  difficulty: Difficulty;
   players: PlayerInfo[];
   karts: KartSnap[];
   objects: ObjectSnap[];

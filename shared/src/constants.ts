@@ -7,6 +7,15 @@ export const MIN_LAPS = 1;
 export const MAX_LAPS = 10;
 /** Máximo de karts numa corrida (jogadores + bots). */
 export const MAX_RACERS = 8;
+/** Dificuldade dos bots (o anfitrião escolhe no lobby). */
+export type Difficulty = "normal" | "dificil" | "insano";
+export const DIFFICULTIES: { id: Difficulty; label: string }[] = [
+  { id: "normal", label: "Normal" },
+  { id: "dificil", label: "Difícil" },
+  { id: "insano", label: "Insano" },
+];
+export const DEFAULT_DIFFICULTY: Difficulty = "dificil";
+
 /** Bots padrão para completar a corrida. */
 export const DEFAULT_RACERS = 6;
 

@@ -10,6 +10,8 @@ import {
   LAPS,
   MIN_LAPS,
   MAX_LAPS,
+  DIFFICULTIES,
+  DEFAULT_DIFFICULTY,
   DEFAULT_RACERS,
   newKartPhysics,
   PLASOFT_CIRCUIT,
@@ -276,6 +278,13 @@ lapsSelect.onchange = () => {
   room?.send("setLaps", { laps: Number(lapsSelect.value) });
 };
 let lapsSynced = false;
+const difficultySelect = $<HTMLSelectElement>("difficulty");
+for (const d of DIFFICULTIES) difficultySelect.add(new Option(d.label, d.id));
+difficultySelect.value = DIFFICULTIES.some((d) => d.id === store.get("psk-difficulty")) ? store.get("psk-difficulty")! : DEFAULT_DIFFICULTY;
+difficultySelect.onchange = () => {
+  store.set("psk-difficulty", difficultySelect.value);
+  room?.send("setDifficulty", { difficulty: difficultySelect.value });
+};
 $("back-lobby").onclick = () => room?.send("backToLobby");
 $("lan-url").textContent = location.host;
 
@@ -319,10 +328,12 @@ function renderLobby(s: Snapshot) {
   if (me?.host && !lapsSynced) {
     lapsSynced = true;
     if (Number(lapsSelect.value) !== s.laps) room?.send("setLaps", { laps: Number(lapsSelect.value) });
+    if (difficultySelect.value !== s.difficulty) room?.send("setDifficulty", { difficulty: difficultySelect.value });
   } else if (!me?.host) {
     lapsSynced = false;
   }
-  $("lobby-laps").textContent = `Corrida de ${s.laps} ${s.laps === 1 ? "volta" : "voltas"}`;
+  const diffLabel = DIFFICULTIES.find((d) => d.id === s.difficulty)?.label ?? "";
+  $("lobby-laps").textContent = `Corrida de ${s.laps} ${s.laps === 1 ? "volta" : "voltas"} · bots no ${diffLabel}`;
   $("lobby-wait").classList.toggle("hidden", !!me?.host);
   // Opções de quantidade de karts
   const min = Math.max(1, s.players.length);

@@ -4,6 +4,8 @@ import {
   CHARACTERS,
   collideKarts,
   COUNTDOWN_SECONDS,
+  DEFAULT_DIFFICULTY,
+  DIFFICULTIES,
   DEFAULT_RACERS,
   EMPTY_INPUT,
   FINISH_GRACE_SECONDS,
@@ -25,6 +27,7 @@ import {
   SIM_RATE,
   SNAPSHOT_RATE,
   stepKart,
+  type Difficulty,
   type GameEvent,
   type InputState,
   type ItemType,
@@ -36,7 +39,7 @@ import {
   type PlayerInfo,
   type Snapshot,
 } from "@plasoft/shared";
-import { botInput, makeBotBrain, type BotBrain } from "./bot.js";
+import { botInput, DIFFICULTY_TUNING, makeBotBrain, type BotBrain } from "./bot.js";
 
 const track = buildTrack(PLASOFT_CIRCUIT);
 const boxPositions = itemBoxPositions(track);
@@ -105,6 +108,7 @@ export class RaceRoom extends Room {
   private finishCount = 0;
   private lastBump = new Map<string, number>();
   private laps = LAPS;
+  private difficulty: Difficulty = DEFAULT_DIFFICULTY;
 
   onCreate() {
     this.onMessage("input", (client, input: InputState) => {
@@ -138,6 +142,12 @@ export class RaceRoom extends Room {
     this.onMessage("setLaps", (client, msg: { laps?: number }) => {
       const p = this.players.get(client.sessionId);
       if (p?.host && this.phase === "lobby") this.laps = clampLaps(msg?.laps);
+    });
+
+    this.onMessage("setDifficulty", (client, msg: { difficulty?: string }) => {
+      const p = this.players.get(client.sessionId);
+      const d = DIFFICULTIES.find((x) => x.id === msg?.difficulty);
+      if (p?.host && this.phase === "lobby" && d) this.difficulty = d.id;
     });
 
     this.onMessage("backToLobby", (client) => {
@@ -223,8 +233,8 @@ export class RaceRoom extends Room {
       rolling: 0,
       finished: false,
       finishTime: 0,
-      brain: bot ? makeBotBrain() : undefined,
-      speedFactor: bot ? 0.9 + Math.random() * 0.07 : 1,
+      brain: bot ? makeBotBrain(this.difficulty) : undefined,
+      speedFactor: 1,
       smoke: 0,
     };
   }
@@ -500,9 +510,13 @@ export class RaceRoom extends Room {
   }
 
   private simulate(dt: number) {
+    this.updateBotPace();
     for (const kart of this.karts) {
       // Quem terminou a corrida (ou é bot) é pilotado pela IA
-      const input = kart.bot || kart.finished ? botInput(kart, this.karts, track, dt, (b) => this.useItem(kart, b)) : kart.input;
+      const input =
+        kart.bot || kart.finished
+          ? botInput(kart, this.karts, this.objects, track, dt, (b) => this.useItem(kart, b), this.difficulty)
+          : kart.input;
       const prevIndex = kart.phys.trackIndex;
       stepKart(kart.phys, input, dt, track, kart.speedFactor);
       this.updateLap(kart, prevIndex);
@@ -527,6 +541,27 @@ export class RaceRoom extends Room {
     this.updateObjects(dt);
     this.updateBoxes(dt);
     this.updatePlaces();
+  }
+
+  /**
+   * Ritmo dos bots: base sorteada pela dificuldade + "vácuo". Bot muito atrás do melhor
+   * jogador corre um pouco mais; muito na frente, um pouco menos. Mantém o pelotão junto.
+   */
+  private updateBotPace() {
+    const catchUp = DIFFICULTY_TUNING[this.difficulty].catchUp;
+    const humans = this.karts.filter((k) => !k.bot && !k.finished);
+    const best = humans.length ? Math.max(...humans.map((k) => this.progress(k))) : null;
+    for (const k of this.karts) {
+      if (!k.bot || !k.brain) continue;
+      let f = 1;
+      if (best !== null && catchUp > 0) {
+        const gap = best - this.progress(k); // > 0: bot atrás do melhor jogador
+        const x = Math.max(-1, Math.min(1, gap / 160));
+        // Atrás: acelera tudo. Na frente: segura só um pouco (bot difícil não pode "esperar" demais)
+        f = 1 + catchUp * (x > 0 ? x : x * 0.4);
+      }
+      k.speedFactor = k.brain.baseSpeed * f;
+    }
   }
 
   private updateLap(kart: Kart, prevIndex: number) {
@@ -610,6 +645,7 @@ export class RaceRoom extends Room {
       timer: round(this.timer),
       raceTime: round(this.raceTime, 1000),
       laps: this.laps,
+      difficulty: this.difficulty,
       players,
       karts,
       objects,
