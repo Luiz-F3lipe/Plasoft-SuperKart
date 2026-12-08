@@ -124,3 +124,15 @@ Pendências:
 - Os sons dos outros karts saem posicionados, com volume pela distância e lado esquerdo ou direito.
 - O áudio destrava no primeiro clique ou tecla (regra dos navegadores).
 - Volumes de geral, música e efeitos ficam em Configurações e são salvos no navegador.
+
+## Pista "Circuito Plasoft" v2 (07/12/2026)
+- `shared/src/track.ts`: 1,36 km por volta (antes 772 m), 26 m de asfalto (antes 18 m), 5 fileiras de caixas.
+- Traçado: reta principal → curva 1 rápida → grampo → "S" → reta oposta → curvão → chicane → última curva.
+- Identidade visual, tirada de plasoft.com.br:
+  - Logo oficial em `client/public/brand/` (`plasoft-logo.png` e `plasoft-logo-white.png`).
+  - Cores: azul-marinho `#2b3a52`, vermelho `#e82028` e branco.
+  - Frases dos outdoors: "30 anos rodando empresas que não podem parar", "Sempre um passo à frente.", produtos (Venda Mobile, BI, E-Commerce, NF-e…) e valores.
+- `client/src/plasoftScenery.ts`:
+  - Prédio da sede (Rua Josefina Amorim, 45, Lages/SC), modelado a partir das fotos do site, na reta de largada.
+  - Arquibancada com torcida, 12 outdoors, logo gigante na grama e serra ao fundo.
+- Muros, pórtico e faixa da largada nas cores da marca.

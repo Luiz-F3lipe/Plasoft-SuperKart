@@ -15,7 +15,7 @@ export interface BotBrain {
 }
 
 export function makeBotBrain(): BotBrain {
-  return { lane: (Math.random() - 0.5) * 8, laneTimer: 2 + Math.random() * 4, itemTimer: 1 + Math.random() * 3, stuckTime: 0, reverseTime: 0, clock: Math.random() * 10 };
+  return { lane: (Math.random() - 0.5) * 10, laneTimer: 2 + Math.random() * 4, itemTimer: 1 + Math.random() * 3, stuckTime: 0, reverseTime: 0, clock: Math.random() * 10 };
 }
 
 function wrapAngle(a: number) {
@@ -32,7 +32,7 @@ export function botInput(kart: Kart, all: Kart[], track: Track, dt: number, useI
   // Troca de faixa de vez em quando, para não andarem em fila indiana
   b.laneTimer -= dt;
   if (b.laneTimer <= 0) {
-    b.lane = (Math.random() - 0.5) * 9;
+    b.lane = (Math.random() - 0.5) * track.halfWidth * 1.1;
     b.laneTimer = 2 + Math.random() * 4;
   }
 
@@ -53,7 +53,7 @@ export function botInput(kart: Kart, all: Kart[], track: Track, dt: number, useI
     // Preso (no muro ou atrás de alguém parado): dá ré e tenta pelo outro lado
     b.reverseTime = 0.8;
     b.stuckTime = 0;
-    b.lane = b.lane > 0 ? -4.5 : 4.5;
+    b.lane = b.lane > 0 ? -track.halfWidth * 0.45 : track.halfWidth * 0.45;
     b.laneTimer = 3;
   }
   if (b.reverseTime > 0) {

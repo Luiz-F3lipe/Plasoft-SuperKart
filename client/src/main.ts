@@ -56,7 +56,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 800);
+const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 1400);
 const world = buildWorld(scene, track);
 
 function resize() {

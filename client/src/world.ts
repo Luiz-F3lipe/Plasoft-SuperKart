@@ -1,6 +1,7 @@
 /** Cenário: pista, zebras, muros, largada, caixas de item, árvores e prédios. */
 import * as THREE from "three";
 import { itemBoxPositions, type Track } from "@plasoft/shared";
+import { BRAND, brandTexture, buildHills, buildPlasoftScenery, drawLogo } from "./plasoftScenery";
 
 function rng(seed: number) {
   return () => {
@@ -86,31 +87,34 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
   const vc = (o: THREE.MeshStandardMaterialParameters = {}) =>
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, ...o });
 
-  // Céu e luz
-  scene.background = new THREE.Color("#9fd0ff");
-  scene.fog = new THREE.Fog("#cfe6ff", 120, 420);
-  scene.add(new THREE.HemisphereLight("#ffffff", "#5c8a3a", 1.1));
-  const sun = new THREE.DirectionalLight("#fff4dd", 2.2);
-  sun.position.set(80, 140, 40);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  const sc = sun.shadow.camera;
-  sc.left = -180;
-  sc.right = 180;
-  sc.top = 180;
-  sc.bottom = -180;
-  sc.far = 400;
-  sun.target.position.set(90, 0, -20);
-  scene.add(sun, sun.target);
-
   // Bounds da pista
   const xs = track.points.map((p) => p.x);
   const zs = track.points.map((p) => p.z);
   const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
   const cz = (Math.min(...zs) + Math.max(...zs)) / 2;
+  const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
+
+  // Céu e luz
+  scene.background = new THREE.Color("#9fd0ff");
+  scene.fog = new THREE.Fog("#cfe6ff", 160, 720);
+  scene.add(new THREE.HemisphereLight("#ffffff", "#5c8a3a", 1.1));
+  const sun = new THREE.DirectionalLight("#fff4dd", 2.2);
+  sun.position.set(80, 140, 40);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(4096, 4096);
+  const sc = sun.shadow.camera;
+  const half = span / 2 + 60;
+  sc.left = -half;
+  sc.right = half;
+  sc.top = half;
+  sc.bottom = -half;
+  sc.far = 700;
+  sun.position.set(cx + 120, 220, cz + 70);
+  sun.target.position.set(cx, 0, cz);
+  scene.add(sun, sun.target);
 
   // Grama
-  const grass = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshStandardMaterial({ color: "#6fbf4a", roughness: 1 }));
+  const grass = new THREE.Mesh(new THREE.PlaneGeometry(span * 4, span * 4), new THREE.MeshStandardMaterial({ color: "#6fbf4a", roughness: 1 }));
   grass.rotation.x = -Math.PI / 2;
   grass.position.set(cx, -0.02, cz);
   grass.receiveShadow = true;
@@ -144,10 +148,9 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
   group.add(new THREE.Mesh(ribbon(track, track.halfWidth, track.halfWidth + 1.4, 0.05, curbColor), vc()));
   group.add(new THREE.Mesh(ribbon(track, -track.halfWidth - 1.4, -track.halfWidth, 0.05, curbColor), vc()));
 
-  // Muros (barreira de pneus com faixas azul/amarelo)
-  const blue = new THREE.Color("#2f7be6");
-  const yellow = new THREE.Color("#ffcc00");
-  const wallColor = (i: number) => (Math.floor(i / 3) % 2 ? blue : yellow);
+  // Muros nas cores da Plasoft (azul-marinho, branco e vermelho)
+  const wallColors = [new THREE.Color(BRAND.navy), new THREE.Color(BRAND.white), new THREE.Color(BRAND.red), new THREE.Color(BRAND.white)];
+  const wallColor = (i: number) => wallColors[Math.floor(i / 3) % 4];
   for (const side of [-1, 1]) {
     const m = new THREE.Mesh(wall(track, side * track.wallDist, 1.1, wallColor), vc());
     m.castShadow = true;
@@ -187,27 +190,25 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
     p.castShadow = true;
     gantry.add(p);
   }
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(track.halfWidth * 2 + 6, 1.2, 1.2), new THREE.MeshStandardMaterial({ color: "#111" }));
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(track.halfWidth * 2 + 6, 1.2, 1.2), new THREE.MeshStandardMaterial({ color: BRAND.navyDark }));
   beam.position.y = 11;
   gantry.add(beam);
-  const bannerTex = canvasTexture(1024, 192, (g) => {
-    const grd = g.createLinearGradient(0, 0, 0, 192);
-    grd.addColorStop(0, "#4b95ff");
-    grd.addColorStop(1, "#1d4fb8");
-    g.fillStyle = grd;
+  // Faixa do pórtico: logo oficial + "SUPERKART"
+  const bannerTex = brandTexture(1024, 192, (g) => {
+    g.fillStyle = BRAND.navy;
     g.fillRect(0, 0, 1024, 192);
-    g.font = "italic 900 96px Trebuchet MS, sans-serif";
+    g.fillStyle = BRAND.red;
+    g.fillRect(0, 172, 1024, 20);
+    drawLogo(g, "white", 250, 92, 400);
+    g.font = "italic 900 92px Trebuchet MS, sans-serif";
     g.textAlign = "center";
     g.textBaseline = "middle";
-    g.lineWidth = 10;
-    g.strokeStyle = "#0b2a66";
-    g.strokeText("PLASOFT SUPERKART", 512, 100);
-    g.fillStyle = "#fff";
-    g.fillText("PLASOFT SUPERKART", 512, 100);
+    g.fillStyle = "#ffcc00";
+    g.fillText("SUPERKART", 730, 96);
   });
   // Placa como caixa fina: cada face grande mostra o texto do jeito certo para quem olha dela
   const bannerFace = new THREE.MeshBasicMaterial({ map: bannerTex });
-  const bannerEdge = new THREE.MeshBasicMaterial({ color: "#1d4fb8" });
+  const bannerEdge = new THREE.MeshBasicMaterial({ color: BRAND.navy });
   const banner = new THREE.Mesh(new THREE.BoxGeometry(track.halfWidth * 1.7, 3.2, 0.3), [
     bannerEdge, bannerEdge, bannerEdge, bannerEdge, bannerFace, bannerFace,
   ]);
@@ -243,17 +244,24 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
     return g;
   });
 
-  // Árvores e prédios fora da pista
+  // Cenário da Plasoft (prédio, arquibancada, outdoors, logo na grama) e serra ao fundo
   const rand = rng(42);
   const farFromTrack = (x: number, z: number, min: number) =>
     track.points.every((p, i) => i % 4 !== 0 || (p.x - x) ** 2 + (p.z - z) ** 2 > min * min);
+  const scenery = buildPlasoftScenery(track, farFromTrack);
+  group.add(scenery);
+  group.add(buildHills(cx, cz, span * 1.15));
+  // Áreas ocupadas pelo cenário (sem árvores em cima)
+  scenery.updateMatrixWorld(true);
+  const blocked = scenery.children.map((c) => new THREE.Box3().setFromObject(c).expandByScalar(4));
+  const freeSpot = (x: number, z: number) => !blocked.some((b) => x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z);
   const leaf = new THREE.MeshStandardMaterial({ color: "#2e8b3a", flatShading: true });
   const leaf2 = new THREE.MeshStandardMaterial({ color: "#3fa34d", flatShading: true });
   const trunk = new THREE.MeshStandardMaterial({ color: "#7a4a24", flatShading: true });
-  for (let i = 0; i < 260; i++) {
-    const x = cx + (rand() - 0.5) * 420;
-    const z = cz + (rand() - 0.5) * 420;
-    if (!farFromTrack(x, z, track.wallDist + 4)) continue;
+  for (let i = 0; i < 520; i++) {
+    const x = cx + (rand() - 0.5) * span * 1.5;
+    const z = cz + (rand() - 0.5) * span * 1.5;
+    if (!farFromTrack(x, z, track.wallDist + 4) || !freeSpot(x, z)) continue;
     const t = new THREE.Group();
     const s = 0.8 + rand() * 0.9;
     const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 2, 6), trunk);
@@ -276,9 +284,9 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
       }
   });
   windows.wrapS = windows.wrapT = THREE.RepeatWrapping;
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < 90; i++) {
     const ang = rand() * Math.PI * 2;
-    const r = 190 + rand() * 120;
+    const r = span * 0.85 + rand() * span * 0.35;
     const x = cx + Math.cos(ang) * r;
     const z = cz + Math.sin(ang) * r;
     const h = 12 + rand() * 40;

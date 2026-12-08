@@ -20,28 +20,44 @@ export interface TrackDef {
   itemRows: number[];
 }
 
-/** Pista 1: "Circuito Plasoft". O sentido da corrida segue a ordem dos pontos. */
+/**
+ * Pista 1: "Circuito Plasoft" (Lages/SC). O sentido da corrida segue a ordem dos pontos.
+ * Reta principal na frente do prédio da Plasoft → curva rápida → grampo → "S" →
+ * reta oposta (boa para o café) → curvão → chicane → última curva.
+ * ~1,36 km por volta, 26 m de asfalto: dá para andar lado a lado e ultrapassar.
+ */
 export const PLASOFT_CIRCUIT: TrackDef = {
   name: "Circuito Plasoft",
   controlPoints: [
-    [0, 40],
-    [0, -60],
-    [8, -120],
-    [45, -150],
-    [95, -142],
-    [118, -105],
-    [100, -65],
-    [108, -25],
-    [155, -5],
-    [185, 40],
-    [170, 95],
-    [115, 118],
-    [60, 108],
-    [20, 85],
+    [0, 110], // largada/chegada
+    [0, -40],
+    [6, -110],
+    [35, -160], // curva 1: rápida para a direita
+    [90, -180],
+    [150, -175],
+    [195, -150], // grampo
+    [205, -110],
+    [180, -88],
+    [140, -95],
+    [105, -80], // "S"
+    [95, -45],
+    [120, -15],
+    [150, 0],
+    [200, 10], // reta oposta
+    [270, 15],
+    [310, 45], // curvão
+    [315, 100],
+    [285, 140],
+    [230, 150],
+    [190, 125], // chicane
+    [160, 140],
+    [120, 175],
+    [70, 185],
+    [25, 165], // última curva para a reta
   ],
-  halfWidth: 9,
+  halfWidth: 13,
   grassMargin: 7,
-  itemRows: [0.22, 0.55, 0.8],
+  itemRows: [0.1, 0.32, 0.5, 0.68, 0.86],
 };
 
 export interface Track {
@@ -195,7 +211,7 @@ export function gridPositions(track: Track, count: number) {
     const row = Math.floor(i / 2);
     const side = i % 2 === 0 ? -1 : 1;
     const d = track.length - 6 - row * 6 - (i % 2) * 2.5;
-    out.push(pointAt(track, d, side * 3.5));
+    out.push(pointAt(track, d, side * 4.5));
   }
   return out;
 }
@@ -204,7 +220,8 @@ export function gridPositions(track: Track, count: number) {
 export function itemBoxPositions(track: Track): Vec2[] {
   const out: Vec2[] = [];
   for (const f of track.def.itemRows) {
-    for (const lat of [-6, -2, 2, 6]) {
+    const w = track.halfWidth * 0.62;
+    for (const lat of [-w, -w / 3, w / 3, w]) {
       const p = pointAt(track, f * track.length, lat);
       out.push({ x: p.x, z: p.z });
     }
