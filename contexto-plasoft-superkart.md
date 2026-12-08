@@ -98,7 +98,7 @@ Testado: corrida completa com bots (3 voltas, chegada, resultado e volta ao lobb
 Pendências:
 - ~~Limpar script de teste e adicionar `.gitignore`~~ (feito)
 - README com instruções
-- Sons, mais pistas
+- Mais pistas
 - Itens: definir o que sai e o que entra
 
 ## Física de batida e itens (07/12/2026)
@@ -116,3 +116,11 @@ Pendências:
 - `client/src/kartModel.ts`: kart padrão.
 - `client/src/portraits.ts`: retratos para o menu, o lobby e o HUD, renderizados a partir do modelo 3D.
 - Galeria para desenvolvimento: `http://localhost:5173/preview.html` (`?faces=1` mostra os rostos, `?view=back|side|chase`, `?spin=1`, `?only=N`).
+
+## Áudio (07/12/2026)
+- `client/src/audio.ts`: todo o som é sintetizado com Web Audio, sem arquivos.
+  - Efeitos de cada item, batidas, tosse da fumaça, contagem, voltas, chegada e alerta do cartão teleguiado.
+  - Motor do kart (rotação pela velocidade, turbo e grama) e música procedural (lobby e corrida).
+- Os sons dos outros karts saem posicionados, com volume pela distância e lado esquerdo ou direito.
+- O áudio destrava no primeiro clique ou tecla (regra dos navegadores).
+- Volumes de geral, música e efeitos ficam em Configurações e são salvos no navegador.

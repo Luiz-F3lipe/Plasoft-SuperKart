@@ -29,6 +29,7 @@ import { animateSmoke, buildKart, type KartView } from "./kartModel";
 import { portrait } from "./portraits";
 import { ALL_ITEM_ICONS, itemIconHtml } from "./itemIcons";
 import { showcase } from "./showcase";
+import { getVolumes, playSfx, setListener, setMusic, setVolumes, unlockAudio, updateEngine, type Sfx, type Volumes } from "./audio";
 import { buildWorld } from "./world";
 import {
   ACTIONS,
@@ -115,6 +116,76 @@ function renderCharacters() {
 renderCharacters();
 if (!nameInput.value) nameInput.value = getCharacter(selectedChar).name;
 
+// ------------------------------------------------------------------ áudio
+
+// Navegadores só liberam som depois de um clique/tecla: destrava no primeiro gesto
+function firstGesture() {
+  unlockAudio();
+  if (!room) setMusic("lobby");
+}
+window.addEventListener("pointerdown", firstGesture, { once: true });
+window.addEventListener("keydown", firstGesture, { once: true });
+// Clique nos botões e pilotos
+document.addEventListener("click", (e) => {
+  if ((e.target as HTMLElement).closest(".btn, .char, .bind-btn")) playSfx("click");
+});
+
+// Volumes nas configurações
+for (const key of ["master", "music", "sfx"] as const) {
+  const input = $<HTMLInputElement>(`vol-${key}`);
+  const label = $(`vol-${key}-v`);
+  const show = () => (label.textContent = `${input.value}%`);
+  input.value = String(Math.round(getVolumes()[key] * 100));
+  show();
+  input.oninput = () => {
+    unlockAudio();
+    setVolumes({ [key]: Number(input.value) / 100 } as Partial<Volumes>);
+    show();
+  };
+  // Solta o controle: toca um efeito de exemplo
+  input.onchange = () => playSfx(key === "music" ? "lap" : "pickup");
+}
+
+/** Som de cada item quando é usado. */
+const USE_SFX: Record<string, Sfx> = { bola: "throw", banana: "banana", cafe: "coffee", narguile: "narguile", trello: "trello" };
+
+/** Sons dos eventos de TODOS os karts (os dos outros saem posicionados). */
+function eventSound(e: GameEvent) {
+  const s = latest;
+  const isMe = e.kartId === myId;
+  const k = s?.karts.find((x) => x.id === e.kartId);
+  const pos = isMe || !k ? undefined : { x: k.x, z: k.z };
+  switch (e.type) {
+    case "use":
+      if (e.item) playSfx(USE_SFX[e.item], { pos, volume: isMe ? 1 : 0.8 });
+      break;
+    case "pickup":
+      playSfx("pickup", { pos, volume: isMe ? 1 : 0.5 });
+      break;
+    case "hit":
+      playSfx(e.item === "trello" ? "hitTask" : "hit", { pos });
+      break;
+    case "bump":
+      // O servidor manda um evento para cada envolvido humano: toca só o meu
+      if (isMe) playSfx("bump", { strength: e.count ?? 10 });
+      break;
+    case "smoke":
+      if (isMe) playSfx("cough");
+      break;
+    case "lap":
+      if (isMe) playSfx(s && k && k.lap + 1 >= s.laps ? "finalLap" : "lap");
+      break;
+    case "finish":
+      if (isMe) playSfx("finish");
+      break;
+  }
+}
+
+let lastCountdown = -1;
+let lastRouletteIcon = -1;
+let wasRolling = false;
+let lastWarningBeep = 0;
+
 // ------------------------------------------------------------------ rede
 
 let room: Room | null = null;
@@ -132,6 +203,7 @@ $("join").onclick = join;
 nameInput.addEventListener("keydown", (e) => e.key === "Enter" && join());
 
 async function join() {
+  unlockAudio();
   const name = nameInput.value.trim() || getCharacter(selectedChar).name;
   store.set("psk-name", name);
   store.set("psk-char", selectedChar);
@@ -154,10 +226,14 @@ async function join() {
     while (snapshots.length > 30) snapshots.shift();
     onSnapshot(s);
   });
-  room.onMessage("event", (e: GameEvent) => onEvent(e));
+  room.onMessage("event", (e: GameEvent) => {
+    eventSound(e);
+    onEvent(e);
+  });
   room.onMessage("pong", (t: number) => (rtt = rtt * 0.8 + (performance.now() - t) * 0.2));
   room.onLeave(() => {
     room = null;
+    setMusic("lobby");
     clearInterval(pingTimer);
     clearRace();
     snapshots.length = 0;
@@ -411,7 +487,11 @@ function onSnapshot(s: Snapshot) {
       showScreen("results");
       setPaused(false);
     }
-    if (s.phase === "racing" && lastPhase === "countdown") banner("VAI!", 1000);
+    if (s.phase === "racing" && lastPhase === "countdown") {
+      banner("VAI!", 1000);
+      playSfx("go");
+    }
+    setMusic(s.phase === "racing" ? "race" : s.phase === "countdown" ? "off" : "lobby");
     lastPhase = s.phase;
   }
   if (s.phase === "lobby") renderLobby(s);
@@ -748,13 +828,25 @@ function updateHud(s: Snapshot, mine: KartSnap | undefined, speed: number, lookB
   $("hud-time").textContent = formatTime(k.finished ? k.finishTime : s.raceTime);
   const slot = $("hud-item");
   slot.classList.toggle("rolling", k.rolling > 0);
-  const icon = k.rolling > 0 ? ALL_ITEM_ICONS[Math.floor(now / 90) % ALL_ITEM_ICONS.length] : k.item ? itemIconHtml(k.item) : "";
+  const rollIdx = Math.floor(now / 90) % ALL_ITEM_ICONS.length;
+  const icon = k.rolling > 0 ? ALL_ITEM_ICONS[rollIdx] : k.item ? itemIconHtml(k.item) : "";
+  if (mine) {
+    if (k.rolling > 0 && rollIdx !== lastRouletteIcon) playSfx("roulette");
+    if (wasRolling && k.rolling <= 0 && k.item) playSfx("itemReady");
+    wasRolling = k.rolling > 0;
+    lastRouletteIcon = rollIdx;
+  }
   if (slot.dataset.icon !== icon) {
     slot.dataset.icon = icon;
     slot.innerHTML = icon;
   }
   // Alerta: tem um cartão de task me perseguindo
-  $("hud-warning").classList.toggle("hidden", !mine || !s.objects.some((o) => o.type === "trello" && o.target === mine.id));
+  const chased = !!mine && s.objects.some((o) => o.type === "trello" && o.target === mine.id);
+  $("hud-warning").classList.toggle("hidden", !chased);
+  if (chased && now - lastWarningBeep > 380) {
+    lastWarningBeep = now;
+    playSfx("warning");
+  }
   slot.title = k.item ? ITEMS[k.item].name : "";
   $("hud-lookback").classList.toggle("hidden", !lookBack);
   $("hud-name").textContent = k.name;
@@ -768,6 +860,8 @@ function updateHud(s: Snapshot, mine: KartSnap | undefined, speed: number, lookB
 
   let cd = "";
   if (s.phase === "countdown") cd = String(Math.max(1, Math.floor(s.timer)));
+  if (cd && Number(cd) !== lastCountdown) playSfx("countdown");
+  lastCountdown = cd ? Number(cd) : -1;
   $("hud-countdown").textContent = cd;
   $("hud-banner").style.display = now < bannerUntil ? "block" : "none";
 }
@@ -899,12 +993,19 @@ function frame() {
     shake = Math.max(0, shake - dt * 2.5);
     updateSmokeScreen(mine?.smoke ?? 0, dt);
 
+    // Som: ouvinte no meu kart (ou na câmera, assistindo) e ronco do motor
+    if (local && mine) setListener(local.x, local.z, local.heading);
+    else setListener(camPos.x, camPos.z, Math.atan2(camLook.x - camPos.x, camLook.z - camPos.z));
+    const driving = !!local && !!mine && !mine.finished && (s.phase === "racing" || s.phase === "countdown") && !paused;
+    updateEngine(local?.speed ?? 0, (local?.boost ?? 0) > 0, local?.offroad ?? false, input.up, driving);
+
     syncObjects(s, elapsed);
     drawMinimap(mmKarts);
     updateHud(s, mine, mine && local ? local.speed : 0, input.lookBack && !!mine, now);
   } else {
     // Menu/lobby: câmera passeando pela pista
     clearPresses();
+    updateEngine(0, false, false, false, false);
     if (smokeLevel > 0) updateSmokeScreen(0, 1);
     const i = Math.floor((elapsed * 12) / track.step) % track.points.length;
     const p = track.points[i];

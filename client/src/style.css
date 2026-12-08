@@ -132,3 +132,10 @@ kbd { background: #fff; color: #111; border-radius: 4px; padding: 0 5px; font-fa
 /* Alerta de cartão teleguiado vindo */
 .warning { position: absolute; top: 160px; left: 50%; transform: translateX(-50%); background: #1868db; padding: 8px 18px; border-radius: 10px; font-weight: 900; text-shadow: none; border: 3px solid #fff; animation: warn-blink .5s steps(2) infinite; }
 @keyframes warn-blink { 50% { background: #d62828; } }
+
+/* Configurações: seções e volumes */
+.settings-section { text-align: left; margin: 14px 0 6px; font-size: 16px; color: #334; }
+.volumes { display: grid; gap: 8px; margin-bottom: 6px; }
+.volumes label { display: grid; grid-template-columns: 70px 1fr 42px; align-items: center; gap: 10px; font-weight: bold; text-align: left; }
+.volumes input[type="range"] { width: 100%; accent-color: #2f7be6; }
+.volumes b { text-align: right; font-size: 14px; color: #556; }
