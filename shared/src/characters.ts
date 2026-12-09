@@ -17,6 +17,8 @@ export type HairStyle =
   | "cacheado"
   /** Laterais em degradê e topete em cima. */
   | "topete-degrade"
+  /** Laterais em degradê e cabelo curtinho penteado em cima (sem topete). */
+  | "degrade"
   | "careca";
 
 export type BeardStyle = "nenhuma" | "cheia" | "curta" | "cavanhaque";
@@ -34,8 +36,9 @@ export type OutfitStyle = "camiseta" | "camisa" | "jaqueta" | "cueca" | "gorila"
  * - jetski: jet ski (meme do Tio Cleiton)
  * - privada: vaso sanitário sobre rodas (meme do Gabriel)
  * - hamburguer: hambúrguer com rodas de anel de cebola (meme do Zela)
+ * - milho: espiga de milho verde com rodas de rodela de milho (meme do José)
  */
-export type VehicleStyle = "kart" | "jetski" | "privada" | "hamburguer";
+export type VehicleStyle = "kart" | "jetski" | "privada" | "hamburguer" | "milho";
 
 export interface CharacterLook {
   skin: string;
@@ -218,6 +221,33 @@ export const CHARACTERS: CharacterDef[] = [
       sunglasses: "#d0102b",
       chain: true,
       neckTattoo: true,
+    },
+  },
+  {
+    id: "jose",
+    name: "José",
+    kartColor: "#d49a00",
+    accentColor: "#3f8f2f",
+    number: 6,
+    // Meme: almoça milho verde
+    vehicle: "milho",
+    look: {
+      skin: "#e0b48e",
+      hair: "#16110e",
+      hairStyle: "degrade",
+      // Barba rala (cavanhaque e bigode por fazer): mais clara que o cabelo
+      beard: "curta",
+      beardColor: "#5a4636",
+      eyes: "aberto",
+      iris: "#3a2516",
+      brows: 1.2,
+      mouth: "neutro",
+      nose: 1.05,
+      head: { w: 0.98, h: 1.06, d: 1 },
+      cheeks: false,
+      build: 1,
+      // Camisa polo preta
+      outfit: { style: "camisa", color: "#151515", detail: "#0c0c0c", pants: "#2b2f36" },
     },
   },
 ];

@@ -3,6 +3,7 @@
  * - jetski: Tio Cleiton (baixou as calças para andar de jet ski)
  * - privada: Gabriel (sempre para de trabalhar para ir ao banheiro)
  * - hamburguer: Zela (hambúrguer com rodas de anel de cebola)
+ * - milho: José (espiga de milho verde, rodas de rodela de milho, manteiga derretendo)
  *
  * Frente = +z. Cada um devolve onde fica o banco (origem do piloto) e o volante (mãos).
  */
@@ -398,6 +399,132 @@ export function buildBurger(ch: CharacterDef): VehicleParts {
     animate(t, speed) {
       const v = Math.min(1, Math.abs(speed) / 25);
       flag.rotation.y = Math.PI + Math.sin(t * 10) * 0.25 * (0.3 + v) - v * 0.2;
+    },
+  };
+}
+
+// ------------------------------------------------------------------ espiga de milho (José)
+
+export function buildCorn(ch: CharacterDef): VehicleParts {
+  const body = new THREE.Group();
+  const cobMat = std("#f2c230", { roughness: 0.6 });
+  const kernelMat = std("#ffd84a", { roughness: 0.35 });
+  const husk = std("#6fae3c", { roughness: 0.8, side: THREE.DoubleSide, flatShading: true });
+  const huskLight = std("#a9cf5a", { roughness: 0.8, side: THREE.DoubleSide, flatShading: true });
+
+  // Espiga deitada (frente = ponta da espiga)
+  const R = 0.72;
+  const L = 2.0;
+  const cy = 0.98;
+  const cob = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 18), cobMat);
+  cob.scale.set(R, R * 0.85, L);
+  add(body, cob, 0, cy, 0);
+
+  // Grãos: fileiras em volta da espiga (menores perto das pontas)
+  const cols = 18;
+  const rows = 24;
+  const kernels = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), kernelMat, cols * rows);
+  const mtx = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  let n = 0;
+  for (let r = 0; r < rows; r++) {
+    const t = -0.88 + (r / (rows - 1)) * 1.76; // ao longo da espiga (-1..1)
+    const ring = Math.sqrt(1 - t * t);
+    for (let c = 0; c < cols; c++) {
+      const a = ((c + (r % 2) * 0.5) / cols) * Math.PI * 2;
+      const x = Math.cos(a) * R * ring * 1.02;
+      const y = Math.sin(a) * R * 0.85 * ring * 1.02;
+      const sz = 0.1 * (0.55 + ring * 0.45);
+      q.setFromEuler(new THREE.Euler(0, 0, a));
+      mtx.compose(new THREE.Vector3(x, cy + y, t * L), q, new THREE.Vector3(sz * 0.75, sz, sz * 0.9));
+      kernels.setMatrixAt(n++, mtx);
+    }
+  }
+  kernels.castShadow = true;
+  body.add(kernels);
+
+  // Palha abrindo para trás, como "saia" (e o talo de escapamento)
+  const leafGeo = new THREE.SphereGeometry(1, 12, 8);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.3;
+    const leaf = new THREE.Mesh(leafGeo, i % 2 ? husk : huskLight);
+    leaf.scale.set(0.34, 0.05, 1.05);
+    const g = new THREE.Group();
+    g.rotation.set(0, 0, a);
+    leaf.position.set(0, R * 0.78, -0.55);
+    leaf.rotation.x = 0.35; // abre para fora atrás
+    g.add(leaf);
+    add(body, g, 0, cy, -1.25);
+  }
+  const stalkMat = std("#7c9a3a", { roughness: 0.9 });
+  const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.6, 10).rotateX(Math.PI / 2), stalkMat);
+  add(body, stalk, 0, cy, -2.05);
+
+  // Cabelo do milho saindo da ponta (balança com o vento)
+  const silk = new THREE.Group();
+  add(body, silk, 0, cy + 0.05, L * 0.97);
+  const silkMat = std("#c9925a", { roughness: 0.9 });
+  const strands: THREE.Mesh[] = [];
+  for (let i = 0; i < 9; i++) {
+    const s = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.01, 0.75, 4).translate(0, 0.37, 0), silkMat);
+    s.rotation.set(1.1 + (i % 3) * 0.12, ((i - 4) / 4) * 0.6, 0);
+    silk.add(s);
+    strands.push(s);
+  }
+
+  // Manteiga derretendo em cima, na frente
+  const butterMat = std("#fff1a8", { roughness: 0.25, emissive: "#3a3000" });
+  const butter = rbox(0.5, 0.2, 0.36, 0.06, butterMat);
+  butter.rotation.set(0.25, 0.3, 0);
+  add(body, butter, 0.1, cy + R * 0.78, 1.0);
+  const melt = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), butterMat);
+  melt.scale.set(0.42, 0.05, 0.55);
+  add(body, melt, 0.05, cy + R * 0.72, 0.9);
+
+  // Coluna de direção (um palito de espeto) e volante
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.6, 8), std("#c8a06a"));
+  column.rotation.x = -0.9;
+  add(body, column, 0, cy + R * 0.95, 0.42);
+  const sw = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.05, 8, 18), std("#1c1c1f"));
+  sw.rotation.x = -0.8;
+  add(body, sw, 0, cy + R * 1.2, 0.22);
+
+  // Rodas: rodelas de milho (grãos em volta e miolo claro)
+  const sliceSide = std("#fff0b8", { roughness: 0.8 });
+  const sliceRim = std("#f5c52e", { roughness: 0.6, flatShading: true });
+  const wheels: THREE.Object3D[] = [];
+  const frontWheels: THREE.Group[] = [];
+  for (const [x, z, front] of [
+    [-0.98, 1.15, true],
+    [0.98, 1.15, true],
+    [-0.98, -1.1, false],
+    [0.98, -1.1, false],
+  ] as const) {
+    const pivot = new THREE.Group();
+    const spin = new THREE.Group();
+    const slice = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.3, 14).rotateZ(Math.PI / 2), [sliceRim, sliceSide, sliceSide]);
+    spin.add(slice);
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.32, 10).rotateZ(Math.PI / 2), std("#e9dcae"));
+    spin.add(core);
+    pivot.add(spin);
+    add(body, pivot, x, 0.42, z);
+    wheels.push(spin);
+    if (front) frontWheels.push(pivot);
+  }
+
+  const boostFlame = flames([new THREE.Vector3(-0.15, cy, -2.45), new THREE.Vector3(0.15, cy, -2.45)]);
+  body.add(boostFlame);
+
+  return {
+    body,
+    wheels,
+    frontWheels,
+    boostFlame,
+    seat: new THREE.Vector3(0, cy + R * 0.55, -0.55),
+    hands: new THREE.Vector3(0, cy + R * 1.2, 0.22),
+    animate(t, speed) {
+      const v = Math.min(1, Math.abs(speed) / 25);
+      strands.forEach((s, i) => (s.rotation.x = 1.1 + (i % 3) * 0.12 + v * 0.5 + Math.sin(t * 9 + i) * 0.12 * (0.3 + v)));
     },
   };
 }

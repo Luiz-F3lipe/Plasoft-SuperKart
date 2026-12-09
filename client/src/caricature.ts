@@ -568,6 +568,14 @@ function addHair(head: THREE.Group, F: HeadFrame, L: CharacterLook, mat: ReturnT
       head.add(quiff);
       return;
     }
+
+    case "degrade": {
+      // Laterais raspadinhas e em cima curtinho, rente, penteado para trás
+      const fade = mat(mix(L.hair, L.skin, 0.35), { roughness: 0.95 });
+      head.add(hairCap(F, fade, 1.02, 0.95, 2.15));
+      head.add(hairCap(F, m, 1.05, 0.74, 1.5));
+      return;
+    }
   }
 }
 
