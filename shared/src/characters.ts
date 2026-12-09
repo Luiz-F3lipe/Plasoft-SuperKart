@@ -37,8 +37,9 @@ export type OutfitStyle = "camiseta" | "camisa" | "jaqueta" | "cueca" | "gorila"
  * - privada: vaso sanitário sobre rodas (meme do Gabriel)
  * - hamburguer: hambúrguer com rodas de anel de cebola (meme do Zela)
  * - milho: espiga de milho verde com rodas de rodela de milho (meme do José)
+ * - batido: hatch velho todo batido, sem teto (meme do Felipão)
  */
-export type VehicleStyle = "kart" | "jetski" | "privada" | "hamburguer" | "milho";
+export type VehicleStyle = "kart" | "jetski" | "privada" | "hamburguer" | "milho" | "batido";
 
 export interface CharacterLook {
   skin: string;
@@ -248,6 +249,33 @@ export const CHARACTERS: CharacterDef[] = [
       build: 1,
       // Camisa polo preta
       outfit: { style: "camisa", color: "#151515", detail: "#0c0c0c", pants: "#2b2f36" },
+    },
+  },
+  {
+    id: "felipao",
+    name: "Felipão",
+    kartColor: "#5b6b3a",
+    accentColor: "#b8bcc2",
+    number: 7,
+    // Meme: o carro dele vive batido
+    vehicle: "batido",
+    look: {
+      skin: "#e8bf9c",
+      hair: "#1a1310",
+      hairStyle: "degrade",
+      beard: "cavanhaque",
+      eyes: "aberto",
+      iris: "#3a2516",
+      brows: 1.3,
+      mouth: "neutro",
+      nose: 1.05,
+      head: { w: 0.96, h: 1.08, d: 1 },
+      cheeks: false,
+      build: 1.05,
+      // Camiseta verde-oliva com logo branquinho e bermuda preta
+      outfit: { style: "camiseta", color: "#56653a", detail: "#f2f2f2", pants: "#1a1a1a" },
+      // Óculos espelhados azuis
+      sunglasses: "#1e6fd9",
     },
   },
 ];
