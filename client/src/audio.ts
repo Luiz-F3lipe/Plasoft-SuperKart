@@ -15,6 +15,8 @@ export type Sfx =
   | "coffee"
   | "narguile"
   | "trello"
+  | "shield"
+  | "block"
   | "hit"
   | "hitTask"
   | "bump"
@@ -251,6 +253,16 @@ const RECIPES: Record<Sfx, (o: Out, strength: number) => void> = {
     // "Ding" de notificação: task atribuída
     tone(o, 1318, 0.18, { type: "sine", vol: 0.28, at: 0.05 });
     tone(o, 1976, 0.35, { type: "sine", vol: 0.24, at: 0.16 });
+  },
+  shield: (o) => {
+    // Rasga o envelope e estica a borracha
+    noise(o, 0.12, { freq: 4000, to: 2500, q: 2, vol: 0.3 });
+    tone(o, 180, 0.5, { type: "triangle", to: 520, vol: 0.25, at: 0.12, vibrato: 25 });
+  },
+  block: (o) => {
+    // Item quicou na borracha e ela estourou: "boing" + "pá"
+    tone(o, 220, 0.35, { type: "sine", to: 90, vol: 0.4, vibrato: 40 });
+    noise(o, 0.08, { type: "highpass", freq: 2000, vol: 0.45, at: 0.18 });
   },
   hit: (o) => {
     tone(o, 120, 0.25, { to: 45, vol: 0.55 });

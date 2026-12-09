@@ -5,7 +5,7 @@
  */
 import * as THREE from "three";
 import { CHARACTERS } from "@plasoft/shared";
-import { animateSmoke, buildKart, CHASE_CAMERA } from "./kartModel";
+import { animateShield, animateSmoke, buildKart, CHASE_CAMERA } from "./kartModel";
 import { portrait } from "./portraits";
 
 const params = new URLSearchParams(location.search);
@@ -91,12 +91,18 @@ const faceCam = new THREE.PerspectiveCamera(28, 1, 0.1, 100);
 
 /** ?smoke=1: mostra a nuvem do narguilé em todos. */
 const smokeOn = params.get("smoke") === "1";
+/** ?shield=1: todos vestidos com a camisinha (escudo). */
+const shieldOn = params.get("shield") === "1";
 
 renderer.setAnimationLoop((t) => {
   for (const k of karts) k.animate?.(t / 1000, 0);
   if (smokeOn) for (const k of karts) {
     k.smokeCloud.visible = true;
     animateSmoke(k.smokeCloud, t / 1000, 1);
+  }
+  if (shieldOn) for (const k of karts) {
+    k.shield.visible = true;
+    animateShield(k.shield, t / 1000);
   }
   if (spin) for (const k of karts) k.root.rotation.y = t / 1500 + yaw;
   if (!faces) {

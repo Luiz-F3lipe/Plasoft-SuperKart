@@ -74,6 +74,8 @@ export interface Kart {
   speedFactor: number;
   /** Fumaça do narguilé na cara (s restantes). */
   smoke: number;
+  /** Camisinha (escudo) vestida: s restantes. */
+  shield: number;
   /** Pose no começo do passo da simulação (para o acerto contínuo dos itens). */
   prev: Pose;
 }
@@ -255,6 +257,7 @@ export class RaceRoom extends Room {
       brain: bot ? makeBotBrain(this.difficulty) : undefined,
       speedFactor: 1,
       smoke: 0,
+      shield: 0,
       prev: { x: g.x, z: g.z, heading: g.heading },
     };
   }
@@ -286,7 +289,9 @@ export class RaceRoom extends Room {
     const dir = backward ? -1 : 1;
 
     let count: number | undefined;
-    if (item === "cafe") {
+    if (item === "camisinha") {
+      kart.shield = ITEM_TUNING.shieldTime;
+    } else if (item === "cafe") {
       k.boost = ITEM_TUNING.boostTime;
       k.speed = Math.max(k.speed, PHYS.maxSpeed);
     } else if (item === "trello") {
@@ -403,10 +408,16 @@ export class RaceRoom extends Room {
         // Acerto contínuo contra a caixa do kart (não deixa item "atravessar")
         if (itemHitsKart(kart.prev, kart.phys, o.px, o.pz, o.x, o.z, ITEM_TUNING.objectRadius[o.type])) {
           o.life = 0;
-          if (kart.phys.boost <= 0) {
-            kart.phys.spin = ITEM_TUNING.hitSpin;
-            this.emit({ type: "hit", kartId: kart.id, item: o.type });
+          // A camisinha segura o item (e estoura)
+          if (kart.shield > 0) {
+            kart.shield = 0;
+            this.emit({ type: "block", kartId: kart.id, item: o.type });
+            continue;
           }
+          // Turbo (café/placa) não protege: o item acerta e corta o turbo
+          kart.phys.spin = ITEM_TUNING.hitSpin;
+          kart.phys.boost = 0;
+          this.emit({ type: "hit", kartId: kart.id, item: o.type });
         }
       }
     }
@@ -550,6 +561,7 @@ export class RaceRoom extends Room {
       stepKart(kart.phys, input, dt, this.track, kart.speedFactor);
       this.updateLap(kart, prevIndex);
       if (kart.smoke > 0) kart.smoke = Math.max(0, kart.smoke - dt);
+      if (kart.shield > 0) kart.shield = Math.max(0, kart.shield - dt);
     }
     collideKarts(
       this.karts.map((k) => k.phys),
@@ -586,8 +598,9 @@ export class RaceRoom extends Room {
       if (best !== null && catchUp > 0) {
         const gap = best - this.progress(k); // > 0: bot atrás do melhor jogador
         const x = Math.max(-1, Math.min(1, gap / 160));
-        // Atrás: acelera tudo. Na frente: segura só um pouco (bot difícil não pode "esperar" demais)
-        f = 1 + catchUp * (x > 0 ? x : x * 0.4);
+        // Atrás: acelera tudo. Na frente: segura quase o mesmo tanto, para quem está atrás
+        // (com café/placa de turbo) conseguir de fato alcançar o próximo kart
+        f = 1 + catchUp * (x > 0 ? x : x * 0.8);
       }
       k.speedFactor = k.brain.baseSpeed * f;
     }
@@ -659,6 +672,7 @@ export class RaceRoom extends Room {
       pushZ: round(k.phys.pushZ),
       drive: k.phys.drive,
       smoke: round(k.smoke),
+      shield: round(k.shield),
       finished: k.finished,
       finishTime: round(k.finishTime, 1000),
     }));

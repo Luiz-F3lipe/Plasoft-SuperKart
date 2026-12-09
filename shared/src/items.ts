@@ -3,10 +3,13 @@
  * - Bola de papel: vai para FRENTE por padrão; olhando para trás (Q) ao usar, vai para TRÁS.
  * - Casca de banana: sempre cai ATRÁS do kart (não precisa olhar para trás).
  * - Café: turbo instantâneo; no turbo você arremessa quem estiver na frente.
+ *   Não protege de itens: ser atingido corta o turbo.
  * - Narguilé: cortina de fumaça em todo mundo que está À FRENTE de quem usou.
  * - Cartão do Trello: task teleguiada que persegue o kart mais próximo à frente.
+ * - Camisinha: escudo. O piloto fica "vestido" com ela e o próximo item (bola, banana ou
+ *   task) que acertaria o kart estoura nela em vez de fazer rodar.
  */
-export type ItemType = "bola" | "banana" | "cafe" | "narguile" | "trello";
+export type ItemType = "bola" | "banana" | "cafe" | "narguile" | "trello" | "camisinha";
 
 export interface ItemDef {
   id: ItemType;
@@ -22,6 +25,7 @@ export const ITEMS: Record<ItemType, ItemDef> = {
   cafe: { id: "cafe", name: "Café (turbo)", icon: "☕", throwable: false },
   narguile: { id: "narguile", name: "Narguilé (fumaça)", icon: "💨", throwable: false },
   trello: { id: "trello", name: "Cartão do Trello (teleguiado)", icon: "📋", throwable: false },
+  camisinha: { id: "camisinha", name: "Camisinha (escudo)", icon: "🎈", throwable: false },
 };
 
 export const ITEM_TUNING = {
@@ -36,7 +40,7 @@ export const ITEM_TUNING = {
   /** Tempo rodando quando atingido (s). */
   hitSpin: 1.2,
   /** Duração do turbo do café (s). */
-  boostTime: 1.6,
+  boostTime: 2.6,
   /** Raio de colisão de cada objeto na pista (do tamanho do desenho). */
   objectRadius: { bola: 0.75, banana: 0.8, trello: 0.95 } as Record<"bola" | "banana" | "trello", number>,
   /** Distância do centro do kart onde o item nasce (fora da caixa do kart). */
@@ -53,6 +57,8 @@ export const ITEM_TUNING = {
   trelloLifetime: 9,
   /** A partir desta distância do alvo, o cartão para de seguir a pista e mira direto. */
   trelloLockDistance: 10,
+  /** Quanto tempo a camisinha protege se nada acertar (s). Bloqueia um item só. */
+  shieldTime: 12,
 };
 
 /**
@@ -62,11 +68,12 @@ export const ITEM_TUNING = {
 export function rollItem(position: number, racers: number): ItemType {
   const behind = racers <= 1 ? 0 : (position - 1) / (racers - 1); // 0 = líder, 1 = último
   const table: [ItemType, number][] = [
-    ["cafe", 0.15 + 0.3 * behind],
+    ["cafe", 0.15 + 0.45 * behind],
     ["narguile", position > 1 ? 0.02 + 0.06 * behind : 0],
     ["trello", position > 1 ? 0.06 + 0.14 * behind : 0],
     ["bola", 0.33],
     ["banana", Math.max(0.03, 0.52 - 0.5 * behind)],
+    ["camisinha", 0.12],
   ];
   const total = table.reduce((t, [, p]) => t + p, 0);
   let r = Math.random() * total;

@@ -5,7 +5,7 @@
  * Convenção: frente do kart = (sin(heading), cos(heading)) no plano XZ.
  * Aumentar o heading vira para a ESQUERDA.
  */
-import { queryTrack, type Track } from "./track.js";
+import { onBoostPad, queryTrack, type Track } from "./track.js";
 
 export interface InputState {
   up: boolean;
@@ -40,7 +40,7 @@ export interface KartPhysics {
 
 export const PHYS = {
   maxSpeed: 30,
-  boostSpeed: 42,
+  boostSpeed: 45,
   offroadMaxSpeed: 13,
   reverseMax: 9,
   accel: 20,
@@ -51,6 +51,12 @@ export const PHYS = {
   steerRate: 2.3,
   /** Velocidade a partir da qual a direção responde 100%. */
   steerFullSpeed: 9,
+  /** Fazer curva custa velocidade: a máxima cai esta fração enquanto vira (fora do turbo). */
+  turnSlowdown: 0.13,
+  /** Quão rápido (m/s²) o kart perde o excesso de velocidade na curva. */
+  turnDrag: 11,
+  /** Turbo dado por uma placa de turbo na pista (s). */
+  padBoost: 1.0,
   wallBounce: 0.45,
   /** Distância mínima do centro do kart ao muro. */
   kartRadius: 1.5,
@@ -71,6 +77,12 @@ export const PHYS = {
   shoveSpin: 0.4,
   /** Abaixo desta velocidade, sem acelerar, o kart conta como parado (plantado). */
   plantedSpeed: 2.5,
+  /**
+   * Quanto uma batida pode desencaixar os karts num único passo (m). Sobreposição maior
+   * (ex.: kart do outro jogador que "pulou" com o atraso da rede) é desfeita aos poucos,
+   * em vez de arremessar o kart para o outro lado.
+   */
+  maxSeparation: 0.35,
 };
 
 export function stepKart(k: KartPhysics, input: InputState, dt: number, track: Track, speedFactor = 1): void {
@@ -84,8 +96,12 @@ export function stepKart(k: KartPhysics, input: InputState, dt: number, track: T
   const steer = spinning ? 0 : (input.left ? 1 : 0) - (input.right ? 1 : 0);
 
   const boosting = k.boost > 0;
+  const turning = steer !== 0 && k.speed > PHYS.steerFullSpeed;
   let max = (boosting ? PHYS.boostSpeed : PHYS.maxSpeed) * speedFactor;
   if (k.offroad && !boosting) max = PHYS.offroadMaxSpeed;
+  // Na curva o excesso some devagar (só o que a curva tirou; o fim do turbo some no ritmo normal)
+  const turnLoss = turning && !boosting && !k.offroad && k.speed <= max;
+  if (turnLoss) max *= 1 - PHYS.turnSlowdown;
 
   // Aceleração / freio / ré
   if (boosting) {
@@ -102,7 +118,8 @@ export function stepKart(k: KartPhysics, input: InputState, dt: number, track: T
   if (spinning) k.speed *= Math.pow(0.15, dt);
 
   // Limites de velocidade (o excesso some aos poucos, para o turbo acabar suave)
-  if (k.speed > max) k.speed = Math.max(max, k.speed - PHYS.offroadDrag * dt);
+  const excessDrag = turnLoss ? PHYS.turnDrag : PHYS.offroadDrag;
+  if (k.speed > max) k.speed = Math.max(max, k.speed - excessDrag * dt);
   if (k.speed < -PHYS.reverseMax) k.speed = -PHYS.reverseMax;
 
   // Direção: proporcional à velocidade; invertida na ré, como num carro de verdade
@@ -124,6 +141,7 @@ export function stepKart(k: KartPhysics, input: InputState, dt: number, track: T
   k.trackIndex = q.index;
   const abs = Math.abs(q.lateral);
   k.offroad = abs > track.halfWidth;
+  if (!spinning && onBoostPad(track, q.index, q.lateral)) k.boost = Math.max(k.boost, PHYS.padBoost);
   const wall = track.wallDist - PHYS.kartRadius;
   if (abs > wall) {
     // Empurra de volta para dentro e perde velocidade
@@ -310,7 +328,7 @@ export function resolveKartContact(a: KartPhysics, b: KartPhysics, moveB = true)
   if (sum <= 0) return null;
 
   // 1) Separação proporcional à massa (o plantado não sai do lugar)
-  const corr = Math.max(0, pen - 0.01);
+  const corr = Math.min(PHYS.maxSeparation, Math.max(0, pen - 0.01));
   a.x -= nx * corr * (ima / sum);
   a.z -= nz * corr * (ima / sum);
   if (moveB) {

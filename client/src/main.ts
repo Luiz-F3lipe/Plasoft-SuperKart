@@ -6,6 +6,7 @@ import {
   getCharacter,
   ITEM_TUNING,
   ITEMS,
+  type ItemType,
   MAX_RACERS,
   LAPS,
   MIN_LAPS,
@@ -29,7 +30,7 @@ import {
   type KartSnap,
   type Snapshot,
 } from "@plasoft/shared";
-import { animateSmoke, buildKart, CHASE_CAMERA, type KartView } from "./kartModel";
+import { animateShield, animateSmoke, buildKart, CHASE_CAMERA, type KartView } from "./kartModel";
 import { portrait } from "./portraits";
 import { ALL_ITEM_ICONS, itemIconHtml } from "./itemIcons";
 import { showcase } from "./showcase";
@@ -151,7 +152,7 @@ for (const key of ["master", "music", "sfx"] as const) {
 }
 
 /** Som de cada item quando é usado. */
-const USE_SFX: Record<string, Sfx> = { bola: "throw", banana: "banana", cafe: "coffee", narguile: "narguile", trello: "trello" };
+const USE_SFX: Record<ItemType, Sfx> = { bola: "throw", banana: "banana", cafe: "coffee", narguile: "narguile", trello: "trello", camisinha: "shield" };
 
 /** Sons dos eventos de TODOS os karts (os dos outros saem posicionados). */
 function eventSound(e: GameEvent) {
@@ -168,6 +169,9 @@ function eventSound(e: GameEvent) {
       break;
     case "hit":
       playSfx(e.item === "trello" ? "hitTask" : "hit", { pos });
+      break;
+    case "block":
+      playSfx("block", { pos });
       break;
     case "bump":
       // O servidor manda um evento para cada envolvido humano: toca só o meu
@@ -204,6 +208,8 @@ let leaving = false;
  * em rede local 55 ms basta e deixa o que você vê mais perto do que o servidor está simulando.
  */
 const INTERP_DELAY = 55;
+/** Última vez (performance.now) que a predição viu meu kart encostado em outro. */
+let lastContactAt = -Infinity;
 
 $("join").onclick = join;
 nameInput.addEventListener("keydown", (e) => e.key === "Enter" && join());
@@ -536,6 +542,10 @@ function onSnapshot(s: Snapshot) {
   const ex = mine.x + (Math.sin(mine.heading) * mine.speed + mine.pushX) * lead;
   const ez = mine.z + (Math.cos(mine.heading) * mine.speed + mine.pushZ) * lead;
   const err = Math.hypot(local.x - ex, local.z - ez);
+  // Encostado em outro kart, a predição bate no kart que aparece na tela (um pouco atrasado):
+  // quem manda é o servidor, então corrige mais forte para não acumular diferença e "pular".
+  const touching = performance.now() - lastContactAt < 300;
+  const blend = touching ? 0.4 : 0.15;
   if (err > 6) {
     local.x = ex;
     local.z = ez;
@@ -543,14 +553,19 @@ function onSnapshot(s: Snapshot) {
     local.speed = mine.speed;
     local.trackIndex = nearestIndex(track, ex, ez);
   } else {
-    local.x += (ex - local.x) * 0.15;
-    local.z += (ez - local.z) * 0.15;
-    local.heading += wrapAngle(mine.heading - local.heading) * 0.15;
-    local.speed += (mine.speed - local.speed) * 0.1;
+    local.x += (ex - local.x) * blend;
+    local.z += (ez - local.z) * blend;
+    local.heading += wrapAngle(mine.heading - local.heading) * blend;
+    local.speed += (mine.speed - local.speed) * (touching ? 0.3 : 0.1);
+    if (touching) {
+      local.pushX += (mine.pushX - local.pushX) * 0.3;
+      local.pushZ += (mine.pushZ - local.pushZ) * 0.3;
+    }
   }
   if (mine.spin > local.spin + 0.15) {
     local.spin = mine.spin;
     local.speed = mine.speed;
+    local.boost = mine.boost; // item corta o turbo
   }
   if (mine.boost > local.boost + 0.15) local.boost = mine.boost;
   // Levou um empurrão no servidor que a predição não viu (ex.: alguém no café bateu em mim)
@@ -585,7 +600,7 @@ function predictContacts(me: KartPhysics, s: Snapshot, now: number) {
       pushZ: k.pushZ,
       drive: k.drive,
     };
-    resolveKartContact(me, other, false);
+    if (resolveKartContact(me, other, false)) lastContactAt = now;
   }
 }
 
@@ -621,6 +636,8 @@ function onEvent(e: GameEvent) {
   if (e.kartId !== myId) return;
   const s = latest;
   const mine = myKart(s);
+  if (e.type === "block") banner("🎈 A camisinha segurou! Estourou, mas te salvou", 1300);
+  if (e.type === "use" && e.item === "camisinha") banner("🎈 Protegido! Vestiu a camisinha", 1300);
   if (e.type === "hit") banner(e.item === "trello" ? "📋 Recebeu uma task! 💥" : "Ai! 💥", 1000);
   if (e.type === "use" && e.item === "trello") {
     const t = s?.karts.find((k) => k.id === e.targetId);
@@ -987,7 +1004,9 @@ function frame() {
 
     // Predição do meu kart
     if (local && mine && s.phase === "racing" && !mine.finished) {
+      const boostBefore = local.boost;
       stepKart(local, input, dt, track);
+      if (local.boost > boostBefore + 0.1) playSfx("coffee"); // passou numa placa de turbo
       predictContacts(local, s, now);
     }
 
@@ -995,16 +1014,17 @@ function frame() {
     const renderT = now - INTERP_DELAY;
     const mmKarts: { x: number; z: number; character: string; me: boolean }[] = [];
     for (const [id, view] of kartViews) {
-      let x: number, z: number, heading: number, speed: number, spin: number, boost: number, steer: number, smoke: number;
+      let x: number, z: number, heading: number, speed: number, spin: number, boost: number, steer: number, smoke: number, shield: number;
       const isMe = id === myId && local && !mine?.finished;
       if (isMe && local) {
         ({ x, z, heading, speed, spin, boost } = local);
         steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
         smoke = mine?.smoke ?? 0;
+        shield = mine?.shield ?? 0;
       } else {
         const k = interpolatedKart(id, renderT);
         if (!k) continue;
-        ({ x, z, heading, speed, spin, boost, smoke } = k);
+        ({ x, z, heading, speed, spin, boost, smoke, shield } = k);
         steer = 0;
       }
       view.root.position.set(x, 0, z);
@@ -1018,6 +1038,9 @@ function frame() {
       if (boost > 0) view.boostFlame.scale.setScalar(0.8 + Math.random() * 0.5);
       view.smokeCloud.visible = smoke > 0;
       if (smoke > 0) animateSmoke(view.smokeCloud, elapsed, Math.min(1, smoke / 0.8));
+      // Camisinha: pisca no último segundo e meio antes de acabar
+      view.shield.visible = shield > 0 && (shield > 1.5 || Math.floor(elapsed * 8) % 2 === 0);
+      if (view.shield.visible) animateShield(view.shield, elapsed);
       mmKarts.push({ x, z, character: kartViews.has(id) ? s.karts.find((k) => k.id === id)?.character ?? "" : "", me: id === myId });
     }
 

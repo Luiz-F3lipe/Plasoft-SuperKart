@@ -55,6 +55,8 @@ export interface KartSnap {
   drive: boolean;
   /** Fumaça do narguilé na cara (s restantes). */
   smoke: number;
+  /** Camisinha (escudo) vestida (s restantes; 0 = sem escudo). */
+  shield: number;
   finished: boolean;
   finishTime: number;
 }
@@ -97,7 +99,8 @@ export interface Snapshot {
 
 /** Evento pontual (efeitos/sons no cliente). */
 export interface GameEvent {
-  type: "hit" | "pickup" | "use" | "lap" | "finish" | "smoke" | "bump";
+  /** "block": a camisinha de `kartId` segurou um item (`item`). */
+  type: "hit" | "block" | "pickup" | "use" | "lap" | "finish" | "smoke" | "bump";
   kartId: string;
   item?: ItemType;
   /** "smoke": quem soltou a fumaça. "bump": em quem bateu. */

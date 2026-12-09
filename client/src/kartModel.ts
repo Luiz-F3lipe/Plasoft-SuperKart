@@ -17,12 +17,61 @@ export interface KartView {
   boostFlame: THREE.Object3D;
   /** Nuvem do narguilé em volta da cabeça (visível para todo mundo). */
   smokeCloud: THREE.Group;
+  /** Camisinha (escudo) vestida no piloto. */
+  shield: THREE.Group;
   nameTag: THREE.Sprite;
   /** Animação própria do veículo (água do jet ski, papel higiênico…). */
   animate?: (t: number, speed: number) => void;
 }
 
 const SMOKE_GEO = new THREE.IcosahedronGeometry(1, 1);
+
+/**
+ * Camisinha gigante vestida no piloto: tubo de látex translúcido com ponta (reservatório)
+ * em cima e o anel enrolado embaixo. Origem no assento.
+ */
+const SHIELD_GEO = (() => {
+  const prof: THREE.Vector2[] = [];
+  const r = 1.25;
+  for (let i = 0; i <= 6; i++) prof.push(new THREE.Vector2(r, -0.25 + (i / 6) * 2.35)); // tubo
+  for (let i = 1; i <= 8; i++) {
+    const a = (i / 8) * (Math.PI / 2) * 0.86; // cúpula até perto do topo
+    prof.push(new THREE.Vector2(r * Math.cos(a), 2.1 + Math.sin(a) * 1.05));
+  }
+  // Pescoço e reservatório da ponta
+  prof.push(new THREE.Vector2(0.24, 3.2), new THREE.Vector2(0.26, 3.45), new THREE.Vector2(0.2, 3.6), new THREE.Vector2(0.001, 3.65));
+  return new THREE.LatheGeometry(prof, 24);
+})();
+const SHIELD_RING_GEO = new THREE.TorusGeometry(1.25, 0.14, 8, 28).rotateX(Math.PI / 2);
+
+function buildShield() {
+  const g = new THREE.Group();
+  const latex = new THREE.MeshStandardMaterial({
+    color: "#ffb3d1",
+    emissive: "#ff6fa8",
+    emissiveIntensity: 0.15,
+    roughness: 0.15,
+    metalness: 0,
+    transparent: true,
+    opacity: 0.42,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const ring = new THREE.MeshStandardMaterial({ color: "#ff8fbd", roughness: 0.3, transparent: true, opacity: 0.85 });
+  g.add(new THREE.Mesh(SHIELD_GEO, latex));
+  const r = new THREE.Mesh(SHIELD_RING_GEO, ring);
+  r.position.y = -0.25;
+  g.add(r);
+  g.visible = false;
+  return g;
+}
+
+/** Balanço de borracha da camisinha. */
+export function animateShield(shield: THREE.Group, t: number) {
+  const s = Math.sin(t * 7);
+  shield.scale.set(1 + s * 0.04, 1 - s * 0.05, 1 + s * 0.04);
+  shield.rotation.z = Math.sin(t * 3.1) * 0.06;
+}
 
 function buildSmokeCloud() {
   const g = new THREE.Group();
@@ -312,9 +361,13 @@ export function buildKart(characterId: string, name: string, bot: boolean): Kart
   body.add(smokeCloud);
   smokeCloud.position.y = seat.y - DRIVER_SEAT.y; // acompanha a altura da cabeça em cada veículo
 
+  const shield = buildShield();
+  shield.position.copy(seat);
+  body.add(shield);
+
   const nameTag = makeNameTag(name, ch.kartColor, bot);
-  nameTag.position.set(0, seat.y + 3.7, 0);
+  nameTag.position.set(0, seat.y + 4.05, 0); // acima da ponta da camisinha (escudo)
   root.add(nameTag);
 
-  return { root, body, wheels, frontWheels, boostFlame, smokeCloud, nameTag, animate };
+  return { root, body, wheels, frontWheels, boostFlame, smokeCloud, shield, nameTag, animate };
 }

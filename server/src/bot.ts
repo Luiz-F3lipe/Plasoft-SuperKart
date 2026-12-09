@@ -204,7 +204,8 @@ export function botInput(
   }
 
   // ---------------------------------------------------------------- acelerar / frear
-  let up = Math.abs(diff) < 1.2;
+  // Virado demais: tira o pé para contornar. Devagar, acelera mesmo assim (parado o kart não vira)
+  let up = Math.abs(diff) < 1.2 || k.speed < 8;
   let down = false;
   if (tune.racingLine && !smoked) {
     // Olha as curvas à frente e freia se não der para fazer na velocidade atual
@@ -231,7 +232,7 @@ export function botInput(
 /** IA antiga de itens (modo Normal). */
 function dumbItem(kart: Kart, all: Kart[]): "fwd" | "back" | null {
   const k = kart.phys;
-  if (kart.item === "cafe") return "fwd";
+  if (kart.item === "cafe" || kart.item === "camisinha") return "fwd";
   if (kart.item === "trello" || kart.item === "narguile") return kart.place > 1 ? "fwd" : null;
   const fx = Math.sin(k.heading);
   const fz = Math.cos(k.heading);
@@ -280,6 +281,9 @@ function smartItem(kart: Kart, all: Kart[], track: Track, held: number): "fwd" |
       return held > 10 ? "fwd" : null;
     case "banana":
       return behindInLine || held > 8 ? "back" : null;
+    case "camisinha":
+      // Veste quando tem alguém colado atrás (pode vir bola/task) ou depois de um tempo
+      return closeBehind || behindInLine || held > 5 ? "fwd" : null;
     default:
       return "fwd";
   }

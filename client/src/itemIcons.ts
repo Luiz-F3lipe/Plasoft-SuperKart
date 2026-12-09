@@ -57,9 +57,24 @@ const TASK_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true">
   <rect x="24" y="44" width="16" height="3.4" rx="1.7" fill="#8590a2"/>
 </svg>`;
 
+/** Envelope de camisinha (sachê de alumínio com o anel marcado). */
+const CAMISINHA_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true">
+  <defs>
+    <linearGradient id="cs-foil" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff5fa2"/><stop offset=".45" stop-color="#ffb3d6"/><stop offset="1" stop-color="#d42d7a"/>
+    </linearGradient>
+  </defs>
+  <path d="M8 10h48v44H8z" fill="url(#cs-foil)" stroke="#9e1d5a" stroke-width="1.5"/>
+  <path d="M8 10h48M8 54h48" stroke="#9e1d5a" stroke-width="3" stroke-dasharray="3 2"/>
+  <circle cx="32" cy="32" r="13" fill="none" stroke="#ffe3f0" stroke-width="4" opacity=".9"/>
+  <circle cx="32" cy="32" r="13" fill="none" stroke="#b8236a" stroke-width="1" opacity=".6"/>
+  <path d="M14 16l8 0" stroke="#fff" stroke-width="2.5" stroke-linecap="round" opacity=".7"/>
+</svg>`;
+
 const SVGS: Partial<Record<ItemType, string>> = {
   narguile: NARGUILE_SVG,
   trello: TASK_SVG,
+  camisinha: CAMISINHA_SVG,
 };
 
 /** HTML do ícone do item (SVG desenhado ou emoji). */

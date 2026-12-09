@@ -1,6 +1,6 @@
 /** Cenário: pista, zebras, muros, largada, caixas de item, árvores e prédios. */
 import * as THREE from "three";
-import { itemBoxPositions, JONAS_RAMOS_PARK, type Track } from "@plasoft/shared";
+import { BOOST_PAD, itemBoxPositions, JONAS_RAMOS_PARK, pointAt, type Track } from "@plasoft/shared";
 import { BRAND, brandTexture, buildHills, buildPlasoftScenery, drawLogo } from "./plasoftScenery";
 import { buildJonasRamosScenery } from "./jonasRamosScenery";
 
@@ -252,6 +252,36 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
     return g;
   });
 
+  // Placas de turbo: setas no asfalto que "correm" para frente
+  const padTex = canvasTexture(64, 128, (g) => {
+    g.fillStyle = "#ff8a00";
+    g.fillRect(0, 0, 64, 128);
+    g.fillStyle = "#ffe14d";
+    for (const y of [0, 64]) {
+      g.beginPath();
+      g.moveTo(8, y + 52);
+      g.lineTo(32, y + 14);
+      g.lineTo(56, y + 52);
+      g.lineTo(44, y + 58);
+      g.lineTo(32, y + 38);
+      g.lineTo(20, y + 58);
+      g.closePath();
+      g.fill();
+    }
+  });
+  padTex.wrapT = THREE.RepeatWrapping;
+  padTex.repeat.set(1, 1.5);
+  const padMat = new THREE.MeshStandardMaterial({ map: padTex, emissive: "#ff7a00", emissiveIntensity: 0.55, roughness: 0.4 });
+  const padGeo = new THREE.PlaneGeometry(BOOST_PAD.halfWidth * 2, BOOST_PAD.halfLength * 2).rotateX(-Math.PI / 2);
+  for (const pad of track.boostPads) {
+    const p = pointAt(track, pad.d, pad.lateral);
+    const m = new THREE.Mesh(padGeo, padMat);
+    m.position.set(p.x, 0.07, p.z);
+    m.rotation.y = p.heading + Math.PI; // a seta do desenho aponta para -Z
+    m.receiveShadow = true;
+    group.add(m);
+  }
+
   // Cenário da Plasoft (prédio, arquibancada, outdoors, logo na grama) e serra ao fundo
   const rand = rng(42);
   const farFromTrack = (x: number, z: number, min: number) =>
@@ -320,6 +350,7 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
     itemBoxes,
     update(time, activeBoxes) {
       animateScenery?.(time);
+      padTex.offset.y = -((time * 1.8) % 1);
       itemBoxes.forEach((b, i) => {
         b.visible = activeBoxes[i] ?? true;
         b.rotation.y = time * 1.5;

@@ -20,7 +20,12 @@ export interface TrackDef {
   grassMargin: number;
   /** Distâncias (ao longo da pista) onde ficam as fileiras de caixas de item. */
   itemRows: number[];
+  /** Placas de turbo no asfalto: [distância ao longo da pista (fração da volta), deslocamento lateral]. */
+  boostPads: [number, number][];
 }
+
+/** Tamanho da placa de turbo (meia largura / meio comprimento, em m). */
+export const BOOST_PAD = { halfWidth: 2.6, halfLength: 3.2 };
 
 /**
  * Pista 1: "Circuito Plasoft" (Lages/SC). O sentido da corrida segue a ordem dos pontos.
@@ -61,6 +66,14 @@ export const PLASOFT_CIRCUIT: TrackDef = {
   halfWidth: 13,
   grassMargin: 7,
   itemRows: [0.1, 0.32, 0.5, 0.68, 0.86],
+  // Reta principal, saída do grampo, reta oposta e saída da chicane
+  boostPads: [
+    [0.05, -6],
+    [0.05, 6],
+    [0.385, -5],
+    [0.55, 0],
+    [0.83, 7],
+  ],
 };
 
 /**
@@ -109,6 +122,15 @@ export const JONAS_RAMOS_PARK: TrackDef = {
   halfWidth: 12,
   grassMargin: 6,
   itemRows: [0.12, 0.34, 0.52, 0.7, 0.88],
+  // Reta do calçadão, diagonal sul, saída do grampo sudoeste, reta do lado oeste e Rua Zeca Neves
+  boostPads: [
+    [0.04, 0],
+    [0.21, -5],
+    [0.21, 5],
+    [0.47, 4],
+    [0.63, 0],
+    [0.79, -5],
+  ],
 };
 
 /** Pistas que o anfitrião pode escolher no lobby (a primeira é a padrão). */
@@ -133,6 +155,8 @@ export interface Track {
   step: number;
   halfWidth: number;
   wallDist: number;
+  /** Placas de turbo: distância ao longo da pista e deslocamento lateral (+ = direita). */
+  boostPads: { d: number; lateral: number }[];
 }
 
 const SAMPLE_STEP = 1.5;
@@ -198,7 +222,20 @@ export function buildTrack(def: TrackDef): Track {
     step,
     halfWidth: def.halfWidth,
     wallDist: def.halfWidth + def.grassMargin,
+    boostPads: def.boostPads.map(([f, lateral]) => ({ d: f * total, lateral })),
   };
+}
+
+/** O ponto (amostra `index`, deslocamento `lateral`) está em cima de alguma placa de turbo? */
+export function onBoostPad(track: Track, index: number, lateral: number): boolean {
+  const d = track.dist[index];
+  for (const pad of track.boostPads) {
+    let along = d - pad.d;
+    if (along > track.length / 2) along -= track.length;
+    else if (along < -track.length / 2) along += track.length;
+    if (Math.abs(along) < BOOST_PAD.halfLength && Math.abs(lateral - pad.lateral) < BOOST_PAD.halfWidth) return true;
+  }
+  return false;
 }
 
 export interface TrackQuery {
