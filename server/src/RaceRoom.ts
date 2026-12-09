@@ -411,13 +411,13 @@ export class RaceRoom extends Room {
           // A camisinha segura o item (e estoura)
           if (kart.shield > 0) {
             kart.shield = 0;
-            this.emit({ type: "block", kartId: kart.id, item: o.type });
+            this.emit({ type: "block", kartId: kart.id, item: o.type, byId: o.ownerId });
             continue;
           }
           // Turbo (café/placa) não protege: o item acerta e corta o turbo
           kart.phys.spin = ITEM_TUNING.hitSpin;
           kart.phys.boost = 0;
-          this.emit({ type: "hit", kartId: kart.id, item: o.type });
+          this.emit({ type: "hit", kartId: kart.id, item: o.type, byId: o.ownerId });
         }
       }
     }

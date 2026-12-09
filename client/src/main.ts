@@ -605,6 +605,7 @@ function predictContacts(me: KartPhysics, s: Snapshot, now: number) {
 }
 
 function clearRace() {
+  $("hud-log").replaceChildren();
   for (const v of kartViews.values()) scene.remove(v.root);
   kartViews.clear();
   for (const o of objectViews.values()) scene.remove(o);
@@ -632,7 +633,63 @@ function syncKartViews(s: Snapshot) {
   }
 }
 
+// ------------------------------------------------------------------ log de itens (embaixo do minimapa)
+
+const LOG_MAX = 5;
+const LOG_MS = 7000;
+
+/** Nome do piloto, na cor do kart dele ("você" para o meu). */
+function logName(id: string | undefined): HTMLElement {
+  const b = document.createElement("b");
+  const k = latest?.karts.find((x) => x.id === id);
+  b.textContent = id === myId ? "Você" : k?.name ?? "Alguém";
+  if (k && id !== myId) b.style.color = getCharacter(k.character).kartColor;
+  return b;
+}
+
+/** Adiciona uma linha montada com nomes (elementos) e textos, sem HTML vindo de fora. */
+function logLine(mine: boolean, ...parts: (string | HTMLElement)[]) {
+  const list = $("hud-log");
+  const li = document.createElement("li");
+  if (mine) li.className = "me";
+  li.append(...parts);
+  list.append(li);
+  while (list.children.length > LOG_MAX) list.firstElementChild!.remove();
+  setTimeout(() => li.classList.add("fade"), LOG_MS);
+  setTimeout(() => li.remove(), LOG_MS + 700);
+}
+
+/** Registra no log os itens que ferram alguém: quem usou em quem e quem caiu na banana de quem. */
+function logEvent(e: GameEvent) {
+  const mine = e.kartId === myId || e.byId === myId;
+  const victim = () => logName(e.kartId);
+  const by = () => logName(e.byId);
+  const self = e.byId === e.kartId;
+  if (e.type === "hit") {
+    if (e.item === "banana") {
+      if (self) logLine(mine, "🍌 ", victim(), " caiu na própria banana");
+      else logLine(mine, "🍌 ", victim(), " caiu na banana de ", by());
+    } else if (e.item === "bola") {
+      if (self) logLine(mine, "📄 ", victim(), " levou a própria bola de papel");
+      else logLine(mine, "📄 ", by(), " acertou bola de papel em ", victim());
+    } else if (e.item === "trello") {
+      logLine(mine, "📋 ", by(), " passou uma task para ", victim());
+    }
+  } else if (e.type === "block") {
+    const what = e.item === "banana" ? "a banana" : e.item === "trello" ? "a task" : "a bola";
+    logLine(mine, "🎈 A camisinha de ", victim(), ` segurou ${what} de `, by());
+  } else if (e.type === "use" && e.item === "narguile" && e.count) {
+    logLine(mine, "💨 ", logName(e.kartId), ` jogou fumaça em ${e.count} piloto${e.count > 1 ? "s" : ""}`);
+  } else if (e.type === "bump" && e.kartId === myId) {
+    // O servidor só manda batida para humanos: registra quando alguém no café passa por cima de mim
+    const other = latest?.karts.find((k) => k.id === e.byId);
+    const me = myKart(latest);
+    if (other && other.boost > 0 && me && me.boost <= 0) logLine(true, "☕ ", logName(e.byId), " passou por cima de ", logName(myId));
+  }
+}
+
 function onEvent(e: GameEvent) {
+  logEvent(e);
   if (e.kartId !== myId) return;
   const s = latest;
   const mine = myKart(s);

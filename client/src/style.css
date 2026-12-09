@@ -48,6 +48,11 @@ h2 { margin-top: 0; }
 .lap { background: #ffcc00; color: #111; text-shadow: none; font-weight: 900; font-size: 22px; padding: 4px 18px; border-radius: 14px; border: 3px solid #111; }
 .times { margin-top: 6px; background: rgba(0,0,0,.55); padding: 4px 12px; border-radius: 10px; font-size: 16px; text-shadow: none; }
 #minimap { position: absolute; top: 10px; right: 12px; width: 180px; height: 180px; background: rgba(0,0,0,.45); border-radius: 14px; border: 3px solid #222; }
+.log { position: absolute; top: 202px; right: 12px; width: 270px; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; pointer-events: none; }
+.log li { background: rgba(0,0,0,.55); padding: 4px 10px; border-radius: 8px; font-size: 14px; line-height: 1.3; text-align: right; text-shadow: none; transition: opacity .6s; }
+.log li.me { background: rgba(214,40,40,.75); }
+.log li.fade { opacity: 0; }
+.log b { font-weight: 900; }
 .lookback { position: absolute; top: 120px; left: 50%; transform: translateX(-50%); background: rgba(214,40,40,.85); padding: 6px 16px; border-radius: 10px; font-weight: bold; text-shadow: none; }
 .countdown { position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%); font-size: 180px; font-weight: 900; color: #ffcc00; }
 .banner { position: absolute; top: 24%; left: 50%; transform: translateX(-50%); font-size: 46px; font-weight: 900; white-space: nowrap; }

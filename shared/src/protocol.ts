@@ -103,7 +103,7 @@ export interface GameEvent {
   type: "hit" | "block" | "pickup" | "use" | "lap" | "finish" | "smoke" | "bump";
   kartId: string;
   item?: ItemType;
-  /** "smoke": quem soltou a fumaça. "bump": em quem bateu. */
+  /** "smoke": quem soltou a fumaça. "bump": em quem bateu. "hit"/"block": dono do item. */
   byId?: string;
   /** "use" do narguilé: quantos foram atingidos. "bump": força da batida. */
   count?: number;
