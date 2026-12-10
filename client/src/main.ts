@@ -1043,6 +1043,21 @@ const camLook = new THREE.Vector3();
 let camYaw = 0;
 let camTarget: KartView | undefined;
 
+/** Nome de quem está colado na câmera (kart logo atrás de mim) some, para não tampar a visão. */
+const NAME_HIDE_DIST = 10;
+const NAME_FULL_DIST = 18;
+const tagPos = new THREE.Vector3();
+function fadeNameTags() {
+  for (const [id, v] of kartViews) {
+    if (id === myId) continue;
+    v.nameTag.getWorldPosition(tagPos);
+    const t = (tagPos.distanceTo(camera.position) - NAME_HIDE_DIST) / (NAME_FULL_DIST - NAME_HIDE_DIST);
+    const opacity = Math.min(1, Math.max(0, t));
+    v.nameTag.material.opacity = opacity;
+    v.nameTag.visible = opacity > 0.01;
+  }
+}
+
 function clampAbs(v: number, lim: number) {
   return v > lim ? lim : v < -lim ? -lim : v;
 }
@@ -1171,6 +1186,7 @@ function frame() {
       camera.updateProjectionMatrix();
     }
 
+    fadeNameTags();
     shake = Math.max(0, shake - dt * 2.5);
     updateSmokeScreen(mine?.smoke ?? 0, dt);
 
