@@ -22,6 +22,8 @@ import {
   SERVER_PORT,
   SPEED_TO_KMH,
   nearestIndex,
+  queryTrack,
+  inWater,
   stepKart,
   resolveKartContact,
   EMPTY_INPUT,
@@ -31,7 +33,7 @@ import {
   type KartSnap,
   type Snapshot,
 } from "@plasoft/shared";
-import { animateShield, animateSmoke, buildKart, CHASE_CAMERA, type KartView } from "./kartModel";
+import { animateShield, animateSmoke, animateSplash, buildKart, CHASE_CAMERA, type KartView } from "./kartModel";
 import { portrait } from "./portraits";
 import { ALL_ITEM_ICONS, itemIconHtml } from "./itemIcons";
 import { showcase } from "./showcase";
@@ -559,7 +561,9 @@ function onSnapshot(s: Snapshot) {
     local.heading = eh;
     local.speed = mine.speed;
     local.slip = mine.slip;
-    local.trackIndex = nearestIndex(track, ex, ez);
+    // Busca perto de onde a predição estava: no cruzamento do 8 a busca global poderia
+    // escolher o outro andar (ponte × embaixo dela)
+    local.trackIndex = queryTrack(track, ex, ez, local.trackIndex, 80).index;
   } else {
     local.x += (ex - local.x) * blend;
     local.z += (ez - local.z) * blend;
@@ -609,6 +613,7 @@ function predictContacts(me: KartPhysics, s: Snapshot, now: number) {
       pushZ: k.pushZ,
       slip: k.slip,
       drive: k.drive,
+      y: k.y,
     };
     if (resolveKartContact(me, other, false)) lastContactAt = now;
   }
@@ -761,6 +766,7 @@ function interpolatedKart(id: string, renderT: number): KartSnap | null {
   return {
     ...kb,
     x: ka.x + (kb.x - ka.x) * f,
+    y: ka.y + (kb.y - ka.y) * f,
     z: ka.z + (kb.z - ka.z) * f,
     heading: ka.heading + wrapAngle(kb.heading - ka.heading) * f,
     speed: ka.speed + (kb.speed - ka.speed) * f,
@@ -850,7 +856,7 @@ function objectMesh(type: "bola" | "banana" | "trello") {
 }
 
 /** Posição de um item no mesmo tempo de desenho dos karts (interpolada entre snapshots). */
-function interpolatedObject(id: number, renderT: number): { x: number; z: number } | null {
+function interpolatedObject(id: number, renderT: number): { x: number; y: number; z: number } | null {
   let a: { t: number; s: Snapshot } | null = null;
   let b: { t: number; s: Snapshot } | null = null;
   for (let i = snapshots.length - 1; i >= 0; i--) {
@@ -864,7 +870,7 @@ function interpolatedObject(id: number, renderT: number): { x: number; z: number
   const ob = b?.s.objects.find((o) => o.id === id);
   if (oa && ob && a && b) {
     const f = Math.min(1, Math.max(0, (renderT - a.t) / (b.t - a.t || 1)));
-    return { x: oa.x + (ob.x - oa.x) * f, z: oa.z + (ob.z - oa.z) * f };
+    return { x: oa.x + (ob.x - oa.x) * f, y: oa.y + (ob.y - oa.y) * f, z: oa.z + (ob.z - oa.z) * f };
   }
   return oa ?? ob ?? null;
 }
@@ -882,7 +888,7 @@ function syncObjects(s: Snapshot, time: number) {
     let m = objectViews.get(o.id);
     if (!m) {
       m = objectMesh(o.type);
-      m.position.set(o.x, 0, o.z);
+      m.position.set(o.x, o.y, o.z);
       scene.add(m);
       objectViews.set(o.id, m);
     }
@@ -890,12 +896,13 @@ function syncObjects(s: Snapshot, time: number) {
     const p = interpolatedObject(o.id, renderT) ?? o;
     m.position.x = p.x;
     m.position.z = p.z;
+    m.position.y = p.y;
     if (o.type === "trello") {
-      m.position.y = 1.4 + Math.sin(time * 6 + o.id) * 0.15;
+      m.position.y = p.y + 1.4 + Math.sin(time * 6 + o.id) * 0.15;
       const card = m.getObjectByName("card");
       if (card) card.rotation.y = time * 9;
     } else if (o.type === "bola") {
-      m.position.y = 0.7 + Math.abs(Math.sin(time * 10)) * 0.4;
+      m.position.y = p.y + 0.7 + Math.abs(Math.sin(time * 10)) * 0.4;
       m.rotation.x += 0.3;
     }
   }
@@ -1105,25 +1112,36 @@ function frame() {
     const renderT = now - INTERP_DELAY;
     const mmKarts: { x: number; z: number; character: string; me: boolean }[] = [];
     for (const [id, view] of kartViews) {
-      let x: number, z: number, heading: number, speed: number, spin: number, boost: number, steer: number, smoke: number, shield: number;
+      let x: number, y: number, z: number, heading: number, speed: number, spin: number, boost: number, steer: number, smoke: number, shield: number;
       const isMe = id === myId && local && !mine?.finished;
       if (isMe && local) {
-        ({ x, z, heading, speed, spin, boost } = local);
+        ({ x, y, z, heading, speed, spin, boost } = local);
         steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
         smoke = mine?.smoke ?? 0;
         shield = mine?.shield ?? 0;
       } else {
         const k = interpolatedKart(id, renderT);
         if (!k) continue;
-        ({ x, z, heading, speed, spin, boost, smoke, shield } = k);
+        ({ x, y, z, heading, speed, spin, boost, smoke, shield } = k);
         steer = 0;
       }
-      view.root.position.set(x, 0, z);
+      view.root.position.set(x, y, z);
       view.root.rotation.y = heading;
       view.body.rotation.y = spin > 0 ? spin * 14 : 0;
       // Chassi: inclina para fora na curva e "senta"/"mergulha" ao acelerar e frear
       const m = view.motion;
-      if (!m.ready) Object.assign(m, { heading, speed, yawRate: 0, accel: 0, ready: true });
+      if (!m.ready) Object.assign(m, { heading, speed, y, yawRate: 0, accel: 0, climb: 0, ready: true });
+      if (dt > 0) {
+        // Rampa da ponte: o kart empina subindo e abaixa o nariz descendo
+        const climb = Math.abs(speed) > 1 ? Math.atan2((y - m.y) / dt, Math.abs(speed)) : 0;
+        m.climb += (clampAbs(climb, 0.4) - m.climb) * (1 - Math.exp(-8 * dt));
+      }
+      m.y = y;
+      view.root.rotation.x = -m.climb;
+      // Atravessando o rio: espirra água
+      const wet = Math.abs(speed) > 3 && inWater(track, x, z);
+      view.splash.visible = wet;
+      if (wet) animateSplash(view.splash, elapsed, Math.min(1, Math.abs(speed) / 20));
       if (dt > 0) {
         const yr = spin > 0 ? 0 : clampAbs(wrapAngle(heading - m.heading) / dt, 4);
         m.yawRate += (yr - m.yawRate) * (1 - Math.exp(-10 * dt));
@@ -1166,11 +1184,11 @@ function frame() {
       // Olhando para trás: câmera no próprio kart (escondido), como um retrovisor
       target.root.visible = !back;
       const desired = back
-        ? new THREE.Vector3(p.x + fx * 0.5, 2.6, p.z + fz * 0.5)
-        : new THREE.Vector3(p.x - fx * CHASE_CAMERA.back, CHASE_CAMERA.height, p.z - fz * CHASE_CAMERA.back);
+        ? new THREE.Vector3(p.x + fx * 0.5, p.y + 2.6, p.z + fz * 0.5)
+        : new THREE.Vector3(p.x - fx * CHASE_CAMERA.back, p.y + CHASE_CAMERA.height, p.z - fz * CHASE_CAMERA.back);
       const look = back
-        ? new THREE.Vector3(p.x - fx * 12, 1.4, p.z - fz * 12)
-        : new THREE.Vector3(p.x + fx * CHASE_CAMERA.lookAhead, CHASE_CAMERA.lookHeight, p.z + fz * CHASE_CAMERA.lookAhead);
+        ? new THREE.Vector3(p.x - fx * 12, p.y + 1.4, p.z - fz * 12)
+        : new THREE.Vector3(p.x + fx * CHASE_CAMERA.lookAhead, p.y + CHASE_CAMERA.lookHeight, p.z + fz * CHASE_CAMERA.lookAhead);
       camera.userData.back = back;
       camPos.lerp(desired, snap || back ? 1 : 1 - Math.pow(0.0005, dt));
       camLook.lerp(look, snap || back ? 1 : 1 - Math.pow(0.00001, dt));

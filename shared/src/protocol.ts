@@ -37,6 +37,8 @@ export interface KartSnap {
   bot: boolean;
   x: number;
   z: number;
+  /** Altura do asfalto embaixo do kart (ponte). */
+  y: number;
   heading: number;
   speed: number;
   spin: number;
@@ -67,6 +69,8 @@ export interface ObjectSnap {
   id: number;
   type: "bola" | "banana" | "trello";
   x: number;
+  /** Altura do asfalto embaixo do item (ponte). */
+  y: number;
   z: number;
   /** Cartão do Trello: em quem ele está mirando. */
   target?: string;

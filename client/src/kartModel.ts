@@ -23,7 +23,9 @@ export interface KartView {
   /** Animação própria do veículo (água do jet ski, papel higiênico…). */
   animate?: (t: number, speed: number) => void;
   /** Estado da animação do chassi (giro e aceleração suavizados, para inclinar na curva e no freio). */
-  motion: { heading: number; speed: number; yawRate: number; accel: number; ready: boolean };
+  motion: { heading: number; speed: number; y: number; yawRate: number; accel: number; climb: number; ready: boolean };
+  /** Água espirrando nas rodas (atravessando o rio). */
+  splash: THREE.Group;
 }
 
 const SMOKE_GEO = new THREE.IcosahedronGeometry(1, 1);
@@ -91,6 +93,31 @@ function buildSmokeCloud() {
 }
 
 /** Anima a nuvem (chamar todo frame quando visível). */
+/** Leque de gotas de água atrás das rodas (some quando sai do rio). */
+function buildSplash() {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: "#e8f6ff", transparent: true, opacity: 0.75, roughness: 0.2 });
+  const geo = new THREE.IcosahedronGeometry(0.22, 0);
+  for (let i = 0; i < 18; i++) {
+    const d = new THREE.Mesh(geo, mat);
+    d.userData.seed = i * 0.61803;
+    d.userData.side = i % 2 ? 1 : -1;
+    g.add(d);
+  }
+  g.visible = false;
+  return g;
+}
+
+/** Gotas sobem e caem em arco para os lados e para trás; `amount` 0..1 pela velocidade. */
+export function animateSplash(splash: THREE.Group, t: number, amount: number) {
+  for (const d of splash.children) {
+    const ph = (t * 2.2 + d.userData.seed) % 1;
+    const side = d.userData.side as number;
+    d.position.set(side * (1.0 + ph * 1.6 * amount), 0.2 + Math.sin(ph * Math.PI) * 1.4 * amount, -0.8 - ph * 2.2);
+    d.scale.setScalar((1 - ph) * (0.6 + amount));
+  }
+}
+
 export function animateSmoke(cloud: THREE.Group, t: number, amount: number) {
   cloud.children.forEach((m, i) => {
     const d = m.userData as { a: number; r: number; y: number; s: number; sp: number };
@@ -372,6 +399,9 @@ export function buildKart(characterId: string, name: string, bot: boolean): Kart
   nameTag.position.set(0, seat.y + 4.05, 0); // acima da ponta da camisinha (escudo)
   root.add(nameTag);
 
-  const motion = { heading: 0, speed: 0, yawRate: 0, accel: 0, ready: false };
-  return { root, body, wheels, frontWheels, boostFlame, smokeCloud, shield, nameTag, animate, motion };
+  const motion = { heading: 0, speed: 0, y: 0, yawRate: 0, accel: 0, climb: 0, ready: false };
+  root.rotation.order = "YXZ"; // vira (y) e depois empina na rampa (x)
+  const splash = buildSplash();
+  root.add(splash);
+  return { root, body, wheels, frontWheels, boostFlame, smokeCloud, shield, nameTag, animate, motion, splash };
 }

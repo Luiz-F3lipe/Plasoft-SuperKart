@@ -5,7 +5,7 @@
  * Convenção: frente do kart = (sin(heading), cos(heading)) no plano XZ.
  * Aumentar o heading vira para a ESQUERDA.
  */
-import { onBoostPad, queryTrack, type Track } from "./track.js";
+import { heightAt, inWater, LEVEL_GAP, onBoostPad, queryTrack, WATER_TOP_FACTOR, type Track } from "./track.js";
 
 export interface InputState {
   up: boolean;
@@ -34,6 +34,8 @@ export interface KartPhysics {
   /** Velocidade de empurrão (batidas), separada da velocidade do motor. Some aos poucos. */
   pushX: number;
   pushZ: number;
+  /** Altura do asfalto embaixo do kart (ponte). Batidas e itens só valem no mesmo andar. */
+  y: number;
   /** Deslize lateral (m/s, para a direita do kart) que o pneu ainda não comeu. */
   slip: number;
   /** Está acelerando para frente neste passo. Kart parado sem acelerar fica "plantado". */
@@ -133,7 +135,9 @@ export function stepKart(k: KartPhysics, input: InputState, dt: number, track: T
 
   const boosting = k.boost > 0;
   const top = (boosting ? PHYS.boostSpeed : PHYS.maxSpeed) * speedFactor;
-  const max = k.offroad && !boosting ? top * PHYS.offroadTopFactor : top;
+  let max = k.offroad && !boosting ? top * PHYS.offroadTopFactor : top;
+  // Dentro do rio (vau) o kart anda mais devagar
+  if (!boosting && inWater(track, k.x, k.z)) max *= WATER_TOP_FACTOR;
 
   // Direção: proporcional à velocidade, mais dura em alta; invertida na ré, como num carro de verdade
   if (spinning) k.heading += 10 * dt;
@@ -182,6 +186,7 @@ export function stepKart(k: KartPhysics, input: InputState, dt: number, track: T
   // Pista: grama e muro
   const q = queryTrack(track, k.x, k.z, k.trackIndex);
   k.trackIndex = q.index;
+  k.y = heightAt(track, q.index, k.x, k.z);
   const abs = Math.abs(q.lateral);
   k.offroad = abs > track.halfWidth;
   if (!spinning && onBoostPad(track, q.index, q.lateral)) k.boost = Math.max(k.boost, PHYS.padBoost);
@@ -216,7 +221,7 @@ export function stepKart(k: KartPhysics, input: InputState, dt: number, track: T
 }
 
 export function newKartPhysics(x: number, z: number, heading: number, trackIndex: number): KartPhysics {
-  return { x, z, heading, speed: 0, trackIndex, spin: 0, boost: 0, offroad: false, pushX: 0, pushZ: 0, slip: 0, drive: false };
+  return { x, z, heading, speed: 0, trackIndex, spin: 0, boost: 0, offroad: false, pushX: 0, pushZ: 0, slip: 0, drive: false, y: 0 };
 }
 
 // ------------------------------------------------------------------ acerto de itens
@@ -372,6 +377,7 @@ export function resolveKartContact(a: KartPhysics, b: KartPhysics, moveB = true)
   const cdx = b.x - a.x, cdz = b.z - a.z;
   const reach = 2 * Math.hypot(PHYS.kartHalfWidth, PHYS.kartHalfLength);
   if (cdx * cdx + cdz * cdz > reach * reach) return null;
+  if (Math.abs(a.y - b.y) > LEVEL_GAP) return null; // um na ponte, o outro passando embaixo
   const c = boxContact(a, b);
   if (!c) return null;
   const { nx, nz, pen } = c;

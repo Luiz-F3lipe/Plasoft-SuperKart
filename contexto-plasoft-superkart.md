@@ -181,3 +181,25 @@ Pendências:
   - Biblioteca Pública, letreiro "PARQUE JONAS RAMOS" e prédios brancos em volta.
 - Benchmark: `TRACK=jonas-ramos npm run bench:bots -w server -- dificil`. Tempos de 2 voltas: Normal ~110 s, Difícil ~103 s, Insano ~99 s. Nenhuma batida no muro.
 - Correção: a grama (plano gigante com 2 triângulos) aparecia por cima do asfalto em alguns ângulos. Agora ela é subdividida e usa `polygonOffset`.
+
+## Pista "Volta de Lages": ponte e vau (10/12/2026)
+- `LAGES_TOUR`: um 8 pela cidade, com ~1,77 km por volta e 24 m de asfalto. O cruzamento fica em (0, 0).
+  - A diagonal de ida passa por baixo do viaduto. A de volta passa por cima, a 8 m de altura.
+  - No "S" do leste fica o vau do Rio Caveiras: a pista passa dentro da água.
+- Altura na pista: `TrackDef.bridges` gera `Track.heights`, com rampas suaves (smoothstep).
+  - `heightAt` dá a altura num ponto. `KartPhysics.y` é atualizado em `stepKart`.
+  - Snapshot: os karts têm `y` e os itens também (`ObjectSnap.y`).
+- Andares: a física continua 2D. A busca local da pista (`queryTrack` com dica) já mantém cada kart no seu trecho.
+  - Batidas entre karts, acerto de itens e caixas só valem com diferença de altura menor que `LEVEL_GAP` (3 m).
+  - O cliente corrige a predição com `queryTrack` perto do índice atual, e não com a busca global (que poderia escolher o outro andar).
+- Água: `TrackDef.water` e `inWater`. Fora do turbo, a máxima cai para `WATER_TOP_FACTOR` (80%). O kart espirra água (`animateSplash`).
+- `client/src/world.ts` é genérico para qualquer pista com altura:
+  - Asfalto, zebras e muros acompanham `heights`. Nas rampas há aterro até o chão.
+  - No vão livre só existe a laje, com as cabeceiras (`openSpan`, `buildBridgeDeck`).
+  - Vau: lâmina de água com espuma (`buildFords`).
+- `client/src/lagesScenery.ts`:
+  - Catedral Diocesana na reta da largada, Monumento ao Tropeiro e Festa Nacional do Pinhão (pórtico, pinhão gigante, barracas).
+  - Rio Caveiras desaguando numa lagoa, faixa "LAGES • PRINCESA DA SERRA" no viaduto, outdoor do turismo rural, gado e araucárias.
+  - Torcida barriguda animada (barrigão de fora, pompons, bigode), em dois palquinhos.
+- Ver a pista sem entrar numa corrida: `trackview.html?track=lages&at=0.785&cam=chase|aerial|side|map`.
+- Benchmark: `TRACK=lages npm run bench:bots -w server -- dificil`. Tempos de 2 voltas: Normal ~125 s, Difícil ~117 s, Insano ~113 s.

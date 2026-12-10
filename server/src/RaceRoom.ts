@@ -41,6 +41,7 @@ import {
   type Phase,
   type PlayerInfo,
   type Snapshot,
+  LEVEL_GAP,
 } from "@plasoft/shared";
 import { botInput, DIFFICULTY_TUNING, makeBotBrain, type BotBrain } from "./bot.js";
 
@@ -405,6 +406,7 @@ export class RaceRoom extends Room {
       for (const kart of this.karts) {
         if (o.life <= 0) break;
         if (kart.id === o.ownerId && o.ownerGrace > 0) continue;
+        if (Math.abs(kart.phys.y - this.track.heights[o.trackIndex]) > LEVEL_GAP) continue; // outro andar
         // Acerto contínuo contra a caixa do kart (não deixa item "atravessar")
         if (itemHitsKart(kart.prev, kart.phys, o.px, o.pz, o.x, o.z, ITEM_TUNING.objectRadius[o.type])) {
           o.life = 0;
@@ -501,7 +503,7 @@ export class RaceRoom extends Room {
       }
       const b = this.boxPositions[i];
       for (const kart of this.karts) {
-        if (Math.hypot(kart.phys.x - b.x, kart.phys.z - b.z) < 2.2) {
+        if (Math.hypot(kart.phys.x - b.x, kart.phys.z - b.z) < 2.2 && Math.abs(kart.phys.y - b.y) < LEVEL_GAP) {
           this.boxes[i] = ITEM_TUNING.boxRespawn;
           if (!kart.item && kart.rolling <= 0 && !kart.finished) {
             kart.rolling = ITEM_TUNING.rouletteTime;
@@ -658,6 +660,7 @@ export class RaceRoom extends Room {
       character: k.character,
       bot: k.bot,
       x: round(k.phys.x),
+      y: round(k.phys.y),
       z: round(k.phys.z),
       heading: round(k.phys.heading, 1000),
       speed: round(k.phys.speed),
@@ -681,6 +684,7 @@ export class RaceRoom extends Room {
       id: o.id,
       type: o.type,
       x: round(o.x),
+      y: round(this.track.heights[o.trackIndex]),
       z: round(o.z),
       ...(o.targetId ? { target: o.targetId } : {}),
     }));

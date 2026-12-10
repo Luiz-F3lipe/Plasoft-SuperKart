@@ -22,7 +22,19 @@ export interface TrackDef {
   itemRows: number[];
   /** Placas de turbo no asfalto: [distância ao longo da pista (fração da volta), deslocamento lateral]. */
   boostPads: [number, number][];
+  /**
+   * Trechos elevados (ponte/viaduto): centro (fração da volta), altura (m), meio comprimento
+   * do trecho plano em cima (m) e comprimento de cada rampa (m).
+   */
+  bridges?: { at: number; height: number; flat: number; ramp: number }[];
+  /** Vaus (pista passando dentro do rio): centro (fração da volta) e meio comprimento (m). */
+  water?: { at: number; half: number }[];
 }
+
+/** Na água a máxima cai para esta fração (o kart "patina" no rio). */
+export const WATER_TOP_FACTOR = 0.8;
+/** Diferença de altura a partir da qual dois karts (ou kart e item) estão em andares diferentes. */
+export const LEVEL_GAP = 3;
 
 /** Tamanho da placa de turbo (meia largura / meio comprimento, em m). */
 export const BOOST_PAD = { halfWidth: 2.6, halfLength: 3.2 };
@@ -133,8 +145,65 @@ export const JONAS_RAMOS_PARK: TrackDef = {
   ],
 };
 
+/**
+ * Pista 3: "Volta de Lages", um 8 pela cidade. A diagonal de ida passa POR BAIXO do viaduto
+ * e a de volta passa POR CIMA dele. Reta da largada em frente à Catedral → grampo do sudoeste →
+ * diagonal por baixo do viaduto → curvão norte → "S" com o vau do Rio Caveiras (pista dentro
+ * da água) → curvão sul → subida do viaduto "Princesa da Serra" → curvão noroeste → reta.
+ * ~1,77 km por volta, 24 m de asfalto. O cruzamento fica em (0, 0).
+ */
+export const LAGES_TOUR: TrackDef = {
+  id: "lages",
+  name: "Volta de Lages",
+  controlPoints: [
+    [-264, -62], // largada/chegada, em frente à Catedral
+    [-264, 40],
+    [-252, 108], // grampo do sudoeste
+    [-210, 128],
+    [-178, 104],
+    [-145, 92],
+    [-115, 108],
+    [-79, 79], // diagonal de ida: por baixo do viaduto
+    [-40, 40],
+    [40, -40],
+    [79, -79],
+    [123, -128], // curvão norte
+    [185, -154],
+    [235, -140],
+    [250, -100], // "S" com o vau do rio
+    [215, -60],
+    [215, -15],
+    [260, 20],
+    [268, 70], // curvão sul
+    [230, 115],
+    [163, 132],
+    [110, 110],
+    [79, 79], // diagonal de volta: sobe o viaduto
+    [40, 40],
+    [-40, -40],
+    [-79, -79],
+    [-123, -128], // curvão noroeste
+    [-185, -154],
+    [-238, -128],
+  ],
+  halfWidth: 12,
+  grassMargin: 6,
+  itemRows: [0.1, 0.33, 0.47, 0.64, 0.92],
+  // Reta da largada, saída do grampo, saída do "S", em cima do viaduto e na volta para a reta
+  boostPads: [
+    [0.03, -5],
+    [0.03, 5],
+    [0.21, 0],
+    [0.6, -4],
+    [0.785, 0],
+    [0.95, 4],
+  ],
+  bridges: [{ at: 0.785, height: 8, flat: 36, ramp: 75 }],
+  water: [{ at: 0.518, half: 16 }],
+};
+
 /** Pistas que o anfitrião pode escolher no lobby (a primeira é a padrão). */
-export const TRACKS: TrackDef[] = [PLASOFT_CIRCUIT, JONAS_RAMOS_PARK];
+export const TRACKS: TrackDef[] = [PLASOFT_CIRCUIT, JONAS_RAMOS_PARK, LAGES_TOUR];
 export const DEFAULT_TRACK = PLASOFT_CIRCUIT.id;
 
 export function getTrackDef(id: string | undefined): TrackDef {
@@ -157,6 +226,10 @@ export interface Track {
   wallDist: number;
   /** Placas de turbo: distância ao longo da pista e deslocamento lateral (+ = direita). */
   boostPads: { d: number; lateral: number }[];
+  /** Altura do asfalto em cada amostra (0 = chão; ponte acima). */
+  heights: number[];
+  /** Vaus: distância do centro ao longo da pista e meio comprimento. */
+  water: { d: number; half: number }[];
 }
 
 const SAMPLE_STEP = 1.5;
@@ -213,10 +286,25 @@ export function buildTrack(def: TrackDef): Track {
     return { x: (b.x - a.x) / len, z: (b.z - a.z) / len };
   });
 
+  // Altura: rampas suaves (smoothstep) subindo até o trecho plano de cada ponte
+  const heights = points.map((_, i) => {
+    let h = 0;
+    for (const b of def.bridges ?? []) {
+      let along = Math.abs(i * step - b.at * total);
+      along = Math.min(along, total - along);
+      const t = 1 - (along - b.flat) / b.ramp;
+      const k = t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
+      h = Math.max(h, b.height * k);
+    }
+    return h;
+  });
+
   return {
     def,
     points,
     tangents,
+    heights,
+    water: (def.water ?? []).map((w) => ({ d: w.at * total, half: w.half })),
     dist: points.map((_, i) => i * step),
     length: total,
     step,
@@ -224,6 +312,36 @@ export function buildTrack(def: TrackDef): Track {
     wallDist: def.halfWidth + def.grassMargin,
     boostPads: def.boostPads.map(([f, lateral]) => ({ d: f * total, lateral })),
   };
+}
+
+/** Altura do asfalto no ponto (x, z) perto da amostra `index` (interpola até a próxima amostra). */
+export function heightAt(track: Track, index: number, x: number, z: number): number {
+  const n = track.points.length;
+  const p = track.points[index];
+  const t = track.tangents[index];
+  const along = (x - p.x) * t.x + (z - p.z) * t.z;
+  const j = along >= 0 ? (index + 1) % n : (index - 1 + n) % n;
+  const f = Math.min(1, Math.abs(along) / track.step);
+  return track.heights[index] + (track.heights[j] - track.heights[index]) * f;
+}
+
+/** Inclinação da pista (subida por metro, no sentido da corrida) na amostra `index`. */
+export function slopeAt(track: Track, index: number): number {
+  const n = track.points.length;
+  return (track.heights[(index + 1) % n] - track.heights[(index - 1 + n) % n]) / (2 * track.step);
+}
+
+/** O ponto (x, z) está dentro de algum vau (rio cruzando a pista)? Não depende do índice. */
+export function inWater(track: Track, x: number, z: number): boolean {
+  for (const w of track.water) {
+    const i = Math.round(w.d / track.step) % track.points.length;
+    const p = track.points[i];
+    const t = track.tangents[i];
+    const along = (x - p.x) * t.x + (z - p.z) * t.z;
+    const lateral = (x - p.x) * -t.z + (z - p.z) * t.x;
+    if (Math.abs(along) < w.half && Math.abs(lateral) < track.wallDist) return true;
+  }
+  return false;
 }
 
 /** O ponto (amostra `index`, deslocamento `lateral`) está em cima de alguma placa de turbo? */
@@ -312,14 +430,14 @@ export function gridPositions(track: Track, count: number) {
   return out;
 }
 
-/** Posições das caixas de item. */
-export function itemBoxPositions(track: Track): Vec2[] {
-  const out: Vec2[] = [];
+/** Posições das caixas de item (`y` = altura do asfalto embaixo delas). */
+export function itemBoxPositions(track: Track): (Vec2 & { y: number })[] {
+  const out: (Vec2 & { y: number })[] = [];
   for (const f of track.def.itemRows) {
     const w = track.halfWidth * 0.62;
     for (const lat of [-w, -w / 3, w / 3, w]) {
       const p = pointAt(track, f * track.length, lat);
-      out.push({ x: p.x, z: p.z });
+      out.push({ x: p.x, z: p.z, y: track.heights[p.index] });
     }
   }
   return out;

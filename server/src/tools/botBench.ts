@@ -1,4 +1,4 @@
-/** Benchmark dos bots (sem rede, sem itens): npm run bench:bots -w server -- dificil   (FIX=1 = todos no mesmo ritmo; TRACK=jonas-ramos = outra pista) */
+/** Benchmark dos bots (sem rede, sem itens): npm run bench:bots -w server -- dificil   (FIX=1 = todos no mesmo ritmo; TRACK=jonas-ramos ou TRACK=lages = outra pista) */
 import { buildTrack, getTrackDef, gridPositions, newKartPhysics, stepKart, collideKarts, EMPTY_INPUT } from "@plasoft/shared";
 import { botInput, makeBotBrain } from "../bot.js";
 const track = buildTrack(getTrackDef(process.env.TRACK));

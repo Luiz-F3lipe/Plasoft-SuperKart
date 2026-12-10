@@ -204,7 +204,7 @@ function cypress(leaf: THREE.Material, trunk: THREE.Material, h: number) {
 }
 
 /** Araucária, a árvore símbolo da serra catarinense: tronco alto e copa em "taça". */
-function araucaria(leaf: THREE.Material, trunk: THREE.Material, h: number) {
+export function araucaria(leaf: THREE.Material, trunk: THREE.Material, h: number) {
   const g = new THREE.Group();
   const t = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.45, h, 7), trunk);
   t.position.y = h / 2;

@@ -1,8 +1,9 @@
 /** Cenário: pista, zebras, muros, largada, caixas de item, árvores e prédios. */
 import * as THREE from "three";
-import { BOOST_PAD, itemBoxPositions, JONAS_RAMOS_PARK, pointAt, type Track } from "@plasoft/shared";
+import { BOOST_PAD, itemBoxPositions, JONAS_RAMOS_PARK, LAGES_TOUR, pointAt, type Track } from "@plasoft/shared";
 import { BRAND, brandTexture, buildHills, buildPlasoftScenery, drawLogo } from "./plasoftScenery";
 import { buildJonasRamosScenery } from "./jonasRamosScenery";
+import { buildLagesScenery } from "./lagesScenery";
 
 function rng(seed: number) {
   return () => {
@@ -35,10 +36,12 @@ function ribbon(track: Track, inner: number, outer: number, y: number, colorAt: 
     const tb = track.tangents[j];
     const ra = { x: -ta.z, z: ta.x };
     const rb = { x: -tb.z, z: tb.x };
-    const p1 = [a.x + ra.x * inner, y, a.z + ra.z * inner];
-    const p2 = [a.x + ra.x * outer, y, a.z + ra.z * outer];
-    const p3 = [b.x + rb.x * inner, y, b.z + rb.z * inner];
-    const p4 = [b.x + rb.x * outer, y, b.z + rb.z * outer];
+    const ya = y + track.heights[i];
+    const yb = y + track.heights[j];
+    const p1 = [a.x + ra.x * inner, ya, a.z + ra.z * inner];
+    const p2 = [a.x + ra.x * outer, ya, a.z + ra.z * outer];
+    const p3 = [b.x + rb.x * inner, yb, b.z + rb.z * inner];
+    const p4 = [b.x + rb.x * outer, yb, b.z + rb.z * outer];
     pos.push(...p1, ...p3, ...p2, ...p2, ...p3, ...p4);
     const c = colorAt(i);
     for (let k = 0; k < 6; k++) col.push(c.r, c.g, c.b);
@@ -50,8 +53,11 @@ function ribbon(track: Track, inner: number, outer: number, y: number, colorAt: 
   return g;
 }
 
-/** Muro vertical ao longo da pista. */
-function wall(track: Track, lateral: number, height: number, colorAt: (i: number) => THREE.Color) {
+/**
+ * Muro vertical ao longo da pista, acompanhando a altura do asfalto.
+ * `bottomAt` (opcional) desce o muro abaixo do asfalto: aterro da rampa até o chão.
+ */
+function wall(track: Track, lateral: number, height: number, colorAt: (i: number) => THREE.Color, bottomAt?: (i: number) => number) {
   const pos: number[] = [];
   const col: number[] = [];
   const n = track.points.length;
@@ -65,7 +71,11 @@ function wall(track: Track, lateral: number, height: number, colorAt: (i: number
     const az = a.z + ta.x * lateral;
     const bx = b.x - tb.z * lateral;
     const bz = b.z + tb.x * lateral;
-    pos.push(ax, 0, az, bx, 0, bz, ax, height, az, ax, height, az, bx, 0, bz, bx, height, bz);
+    const a0 = bottomAt ? bottomAt(i) : track.heights[i];
+    const b0 = bottomAt ? bottomAt(j) : track.heights[j];
+    const a1 = track.heights[i] + height;
+    const b1 = track.heights[j] + height;
+    pos.push(ax, a0, az, bx, b0, bz, ax, a1, az, ax, a1, az, bx, b0, bz, bx, b1, bz);
     const c = colorAt(i);
     for (let k = 0; k < 6; k++) col.push(c.r, c.g, c.b);
   }
@@ -73,6 +83,93 @@ function wall(track: Track, lateral: number, height: number, colorAt: (i: number
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
   g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * Amostras elevadas onde outro trecho da pista passa por baixo (vão livre do viaduto):
+ * ali não pode ter aterro, só a laje.
+ */
+function openSpan(track: Track): boolean[] {
+  const n = track.points.length;
+  const clear = track.wallDist * 2 + 10;
+  return track.points.map((p, i) => {
+    if (track.heights[i] < 2) return false;
+    for (let j = 0; j < n; j += 2) {
+      if (track.heights[j] > 1) continue;
+      if ((track.points[j].x - p.x) ** 2 + (track.points[j].z - p.z) ** 2 < clear * clear) return true;
+    }
+    return false;
+  });
+}
+
+/** Viaduto: tabuleiro de concreto entre os muros, laje por baixo e as cabeceiras do vão. */
+function buildBridgeDeck(track: Track, span: boolean[]) {
+  const g = new THREE.Group();
+  const concrete = new THREE.MeshStandardMaterial({ color: "#b9b4aa", roughness: 0.95, side: THREE.DoubleSide });
+  const n = track.points.length;
+  const W = track.wallDist;
+  const top: number[] = [];
+  const under: number[] = [];
+  const ends: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    if (track.heights[i] < 0.05 && track.heights[j] < 0.05) continue;
+    const a = track.points[i];
+    const b = track.points[j];
+    const ta = track.tangents[i];
+    const tb = track.tangents[j];
+    const at = (t: { x: number; z: number }, p: { x: number; z: number }, lat: number, y: number) => [p.x - t.z * lat, y, p.z + t.x * lat];
+    // Acostamento do viaduto (no lugar da grama), logo abaixo do asfalto
+    const ya = track.heights[i] + 0.005;
+    const yb = track.heights[j] + 0.005;
+    top.push(...at(ta, a, -W, ya), ...at(tb, b, -W, yb), ...at(ta, a, W, ya), ...at(ta, a, W, ya), ...at(tb, b, -W, yb), ...at(tb, b, W, yb));
+    if (span[i] || span[j]) {
+      const ua = track.heights[i] - 1;
+      const ub = track.heights[j] - 1;
+      under.push(...at(ta, a, -W, ua), ...at(tb, b, -W, ub), ...at(ta, a, W, ua), ...at(ta, a, W, ua), ...at(tb, b, -W, ub), ...at(tb, b, W, ub));
+    }
+    // Cabeceira: parede do aterro onde começa/termina o vão livre
+    if (span[i] !== span[j]) {
+      const k = span[i] ? j : i;
+      const p = track.points[k];
+      const t = track.tangents[k];
+      const h = track.heights[k];
+      ends.push(...at(t, p, -W, 0), ...at(t, p, W, 0), ...at(t, p, -W, h), ...at(t, p, -W, h), ...at(t, p, W, 0), ...at(t, p, W, h));
+    }
+  }
+  for (const pos of [top, under, ends]) {
+    if (!pos.length) continue;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, concrete);
+    m.receiveShadow = true;
+    // O tabuleiro fica colado embaixo do asfalto: se fizesse sombra, listraria a pista na rampa
+    m.castShadow = pos !== top;
+    g.add(m);
+  }
+  return g;
+}
+
+/** Vau: lâmina de água por cima do asfalto, de muro a muro, com espuma nas bordas. */
+function buildFords(track: Track) {
+  const g = new THREE.Group();
+  const water = new THREE.MeshStandardMaterial({ color: "#3f86b5", transparent: true, opacity: 0.72, roughness: 0.15, metalness: 0.1 });
+  const foam = new THREE.MeshStandardMaterial({ color: "#f2fbff", transparent: true, opacity: 0.85, roughness: 0.4 });
+  for (const w of track.water) {
+    const p = pointAt(track, w.d);
+    const sheet = new THREE.Mesh(new THREE.BoxGeometry(track.wallDist * 2 + 6, 0.35, w.half * 2), water);
+    sheet.position.set(p.x, track.heights[p.index] + 0.12, p.z);
+    sheet.rotation.y = p.heading;
+    sheet.receiveShadow = true;
+    g.add(sheet);
+    for (const s of [-1, 1]) {
+      const f = new THREE.Mesh(new THREE.BoxGeometry(track.wallDist * 2 + 6, 0.38, 0.8), foam);
+      f.position.set(0, 0, s * (w.half - 0.4));
+      sheet.add(f);
+    }
+  }
   return g;
 }
 
@@ -105,6 +202,7 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
   sun.position.set(80, 140, 40);
   sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 4096);
+  sun.shadow.normalBias = 0.04; // rampas do viaduto: evita listras de sombra no asfalto inclinado
   const sc = sun.shadow.camera;
   const half = span / 2 + 60;
   sc.left = -half;
@@ -159,11 +257,16 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
   // Muros nas cores da Plasoft (azul-marinho, branco e vermelho)
   const wallColors = [new THREE.Color(BRAND.navy), new THREE.Color(BRAND.white), new THREE.Color(BRAND.red), new THREE.Color(BRAND.white)];
   const wallColor = (i: number) => wallColors[Math.floor(i / 3) % 4];
+  const openSpanAt = openSpan(track);
+  // Embaixo do viaduto a laje tem 1 m de espessura; nas rampas o muro desce até o chão (aterro)
+  const wallBottom = (i: number) => (track.heights[i] < 0.05 ? 0 : openSpanAt[i] ? track.heights[i] - 1 : 0);
   for (const side of [-1, 1]) {
-    const m = new THREE.Mesh(wall(track, side * track.wallDist, 1.1, wallColor), vc());
+    const m = new THREE.Mesh(wall(track, side * track.wallDist, 1.1, wallColor, wallBottom), vc());
     m.castShadow = true;
     group.add(m);
   }
+  if (track.heights.some((h) => h > 0.05)) group.add(buildBridgeDeck(track, openSpanAt));
+  if (track.water.length) group.add(buildFords(track));
 
   // Linha de largada (quadriculado)
   const checker = canvasTexture(256, 32, (g) => {
@@ -244,7 +347,8 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
   const boxMat = new THREE.MeshStandardMaterial({ map: qTex, transparent: true, opacity: 0.85, emissive: "#333", roughness: 0.3 });
   const itemBoxes = itemBoxPositions(track).map((p) => {
     const g = new THREE.Group();
-    g.position.set(p.x, 1.3, p.z);
+    g.position.set(p.x, p.y + 1.3, p.z);
+    g.userData.baseY = p.y;
     const m = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.6, 1.6), boxMat);
     m.castShadow = true;
     g.add(m);
@@ -276,7 +380,7 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
   for (const pad of track.boostPads) {
     const p = pointAt(track, pad.d, pad.lateral);
     const m = new THREE.Mesh(padGeo, padMat);
-    m.position.set(p.x, 0.07, p.z);
+    m.position.set(p.x, track.heights[p.index] + 0.07, p.z);
     m.rotation.y = p.heading + Math.PI; // a seta do desenho aponta para -Z
     m.receiveShadow = true;
     group.add(m);
@@ -292,6 +396,10 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
     const park = buildJonasRamosScenery(track, farFromTrack);
     scenery = park.group;
     animateScenery = park.update;
+  } else if (track.def.id === LAGES_TOUR.id) {
+    const lages = buildLagesScenery(track, farFromTrack);
+    scenery = lages.group;
+    animateScenery = lages.update;
   } else {
     scenery = buildPlasoftScenery(track, farFromTrack);
   }
@@ -355,7 +463,7 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
         b.visible = activeBoxes[i] ?? true;
         b.rotation.y = time * 1.5;
         b.rotation.x = Math.sin(time * 2 + i) * 0.3;
-        b.position.y = 1.3 + Math.sin(time * 3 + i) * 0.2;
+        b.position.y = b.userData.baseY + 1.3 + Math.sin(time * 3 + i) * 0.2;
       });
     },
     dispose() {
