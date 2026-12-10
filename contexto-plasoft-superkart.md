@@ -192,7 +192,7 @@ Pendências:
 - Andares: a física continua 2D. A busca local da pista (`queryTrack` com dica) já mantém cada kart no seu trecho.
   - Batidas entre karts, acerto de itens e caixas só valem com diferença de altura menor que `LEVEL_GAP` (3 m).
   - O cliente corrige a predição com `queryTrack` perto do índice atual, e não com a busca global (que poderia escolher o outro andar).
-- Água: `TrackDef.water` e `inWater`. Fora do turbo, a máxima cai para `WATER_TOP_FACTOR` (80%). O kart espirra água (`animateSplash`).
+- Água: `TrackDef.water` (trechos de/até, em frações da volta) e `inWater(track, índice)`. Fora do turbo, a máxima cai para `WATER_TOP_FACTOR` (80%). O kart espirra água (`animateSplash`).
 - `client/src/world.ts` é genérico para qualquer pista com altura:
   - Asfalto, zebras e muros acompanham `heights`. Nas rampas há aterro até o chão.
   - No vão livre só existe a laje, com as cabeceiras (`openSpan`, `buildBridgeDeck`).
@@ -203,3 +203,14 @@ Pendências:
   - Torcida barriguda animada (barrigão de fora, pompons, bigode), em dois palquinhos.
 - Ver a pista sem entrar numa corrida: `trackview.html?track=lages&at=0.785&cam=chase|aerial|side|map`.
 - Benchmark: `TRACK=lages npm run bench:bots -w server -- dificil`. Tempos de 2 voltas: Normal ~125 s, Difícil ~117 s, Insano ~113 s.
+
+## Pista "Praia de Água Doce" (10/12/2026)
+- O meme do Frantchelle: "praia" de rio no Pará. `FRESHWATER_BEACH` tem ~1,46 km por volta e 22 m de asfalto. É curta e travada, para o pelotão brigar.
+  - Traçado: reta da largada na areia, 166 m dentro do rio (mais lento), grampo, chicane apertada, curvão, grampo do sul, "S" pela mata das redes e a curva final.
+  - Turbos em linhas alternativas: um de cada lado dentro do rio, um só de um lado na reta e outro no "S".
+- `client/src/praiaScenery.ts`:
+  - Rio ao norte da linha `SHORE`, com areia molhada na beira, Ilha do Amor com coqueiros, barcos regionais e canoas.
+  - Caras dormindo na rede entre duas árvores: a rede balança, a barriga respira, um pé fica de fora e sobem uns "Z".
+  - Barracas (Tapajós, açaí), guarda-sóis de palha, a placa "PRAIA DE ÁGUA DOCE — SIM, É PRAIA. CONFIA. — FRANTCHELLE" e "ÁGUA DOCE, SEM SAL / PODE BEBER (NÃO BEBA)".
+  - O cenário pode trocar a cor do chão (`ground`: areia) e desligar os prédios em volta (`skyline: false`).
+- Benchmark: `TRACK=praia npm run bench:bots -w server -- dificil`. Tempos de 2 voltas: Normal ~104 s, Difícil ~98 s, Insano ~96 s. No Difícil, os 7 bots chegam dentro de 3 s.

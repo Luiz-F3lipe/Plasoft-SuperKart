@@ -137,7 +137,7 @@ export function stepKart(k: KartPhysics, input: InputState, dt: number, track: T
   const top = (boosting ? PHYS.boostSpeed : PHYS.maxSpeed) * speedFactor;
   let max = k.offroad && !boosting ? top * PHYS.offroadTopFactor : top;
   // Dentro do rio (vau) o kart anda mais devagar
-  if (!boosting && inWater(track, k.x, k.z)) max *= WATER_TOP_FACTOR;
+  if (!boosting && inWater(track, k.trackIndex)) max *= WATER_TOP_FACTOR;
 
   // Direção: proporcional à velocidade, mais dura em alta; invertida na ré, como num carro de verdade
   if (spinning) k.heading += 10 * dt;

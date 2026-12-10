@@ -1138,8 +1138,10 @@ function frame() {
       }
       m.y = y;
       view.root.rotation.x = -m.climb;
-      // Atravessando o rio: espirra água
-      const wet = Math.abs(speed) > 3 && inWater(track, x, z);
+      // Atravessando o rio: espirra água. Trecho da pista de cada kart (busca perto do último)
+      if (isMe && local) m.index = local.trackIndex;
+      else m.index = m.index < 0 ? nearestIndex(track, x, z) : queryTrack(track, x, z, m.index, 40).index;
+      const wet = Math.abs(speed) > 3 && inWater(track, m.index);
       view.splash.visible = wet;
       if (wet) animateSplash(view.splash, elapsed, Math.min(1, Math.abs(speed) / 20));
       if (dt > 0) {

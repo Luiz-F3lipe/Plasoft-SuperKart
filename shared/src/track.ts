@@ -27,8 +27,8 @@ export interface TrackDef {
    * do trecho plano em cima (m) e comprimento de cada rampa (m).
    */
   bridges?: { at: number; height: number; flat: number; ramp: number }[];
-  /** Vaus (pista passando dentro do rio): centro (fração da volta) e meio comprimento (m). */
-  water?: { at: number; half: number }[];
+  /** Trechos dentro da água (vau, beira do rio): de/até (frações da volta, sem passar da largada). */
+  water?: { from: number; to: number }[];
 }
 
 /** Na água a máxima cai para esta fração (o kart "patina" no rio). */
@@ -199,11 +199,62 @@ export const LAGES_TOUR: TrackDef = {
     [0.95, 4],
   ],
   bridges: [{ at: 0.785, height: 8, flat: 36, ramp: 75 }],
-  water: [{ at: 0.518, half: 16 }],
+  water: [{ from: 0.509, to: 0.527 }],
+};
+
+/**
+ * Pista 4: "Praia de Água Doce" (Pará). O meme do Frantchelle: praia sim, mas de rio.
+ * Reta da largada na areia → entrada no rio (166 m com água até a roda, mais lento) →
+ * grampo da saída da água → chicane apertada → curvão → grampo do sul → "S" pela mata
+ * das redes → curva final. ~1,46 km, 22 m de asfalto: curta e travada, para brigar o tempo todo.
+ * O rio fica ao norte (z negativo).
+ */
+export const FRESHWATER_BEACH: TrackDef = {
+  id: "praia",
+  name: "Praia de Água Doce",
+  controlPoints: [
+    [-180, -20], // largada/chegada, na areia
+    [-60, -20],
+    [20, -30],
+    [70, -62], // entra no rio
+    [125, -88],
+    [180, -78],
+    [215, -42], // grampo da saída da água
+    [212, 8],
+    [178, 36], // chicane
+    [132, 28],
+    [100, 58],
+    [128, 98],
+    [182, 118], // curvão
+    [214, 158],
+    [176, 200], // grampo do sul
+    [112, 192],
+    [45, 152], // "S" da mata das redes
+    [-18, 172],
+    [-78, 140],
+    [-132, 166],
+    [-192, 138],
+    [-232, 84], // curva final
+    [-238, 24],
+    [-216, -12],
+  ],
+  halfWidth: 11,
+  grassMargin: 6,
+  itemRows: [0.07, 0.24, 0.47, 0.66, 0.86],
+  // Linhas alternativas: um turbo de cada lado no rio, um só de um lado na reta e no "S"
+  boostPads: [
+    [0.04, -5],
+    [0.2, 5],
+    [0.25, -5],
+    [0.5, 0],
+    [0.73, 5],
+    [0.94, -4],
+  ],
+  water: [{ from: 0.165, to: 0.285 }],
 };
 
 /** Pistas que o anfitrião pode escolher no lobby (a primeira é a padrão). */
-export const TRACKS: TrackDef[] = [PLASOFT_CIRCUIT, JONAS_RAMOS_PARK, LAGES_TOUR];
+export const TRACKS: TrackDef[] = [PLASOFT_CIRCUIT, JONAS_RAMOS_PARK, LAGES_TOUR, FRESHWATER_BEACH];
 export const DEFAULT_TRACK = PLASOFT_CIRCUIT.id;
 
 export function getTrackDef(id: string | undefined): TrackDef {
@@ -228,8 +279,8 @@ export interface Track {
   boostPads: { d: number; lateral: number }[];
   /** Altura do asfalto em cada amostra (0 = chão; ponte acima). */
   heights: number[];
-  /** Vaus: distância do centro ao longo da pista e meio comprimento. */
-  water: { d: number; half: number }[];
+  /** Trechos dentro da água: índices das amostras (de/até, inclusive). */
+  water: { from: number; to: number }[];
 }
 
 const SAMPLE_STEP = 1.5;
@@ -304,7 +355,7 @@ export function buildTrack(def: TrackDef): Track {
     points,
     tangents,
     heights,
-    water: (def.water ?? []).map((w) => ({ d: w.at * total, half: w.half })),
+    water: (def.water ?? []).map((w) => ({ from: Math.round(w.from * count), to: Math.round(w.to * count) })),
     dist: points.map((_, i) => i * step),
     length: total,
     step,
@@ -331,16 +382,9 @@ export function slopeAt(track: Track, index: number): number {
   return (track.heights[(index + 1) % n] - track.heights[(index - 1 + n) % n]) / (2 * track.step);
 }
 
-/** O ponto (x, z) está dentro de algum vau (rio cruzando a pista)? Não depende do índice. */
-export function inWater(track: Track, x: number, z: number): boolean {
-  for (const w of track.water) {
-    const i = Math.round(w.d / track.step) % track.points.length;
-    const p = track.points[i];
-    const t = track.tangents[i];
-    const along = (x - p.x) * t.x + (z - p.z) * t.z;
-    const lateral = (x - p.x) * -t.z + (z - p.z) * t.x;
-    if (Math.abs(along) < w.half && Math.abs(lateral) < track.wallDist) return true;
-  }
+/** A amostra `index` está num trecho dentro da água? (de muro a muro) */
+export function inWater(track: Track, index: number): boolean {
+  for (const w of track.water) if (index >= w.from && index <= w.to) return true;
   return false;
 }
 

@@ -488,7 +488,8 @@ export function buildLagesScenery(track: Track, isClear: (x: number, z: number, 
   const L = track.length;
 
   // --- Rio Caveiras: vem do leste, cruza a pista no vau e deságua na lagoa dentro do 8
-  const ford = track.water[0];
+  const fordRange = track.water[0];
+  const ford = fordRange && { d: ((fordRange.from + fordRange.to) / 2) * track.step, half: ((fordRange.to - fordRange.from) / 2) * track.step };
   const riverArea = new THREE.Group();
   let ripples: THREE.CanvasTexture | null = null;
   if (ford) {

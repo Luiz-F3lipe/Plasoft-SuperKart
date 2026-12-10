@@ -23,7 +23,7 @@ export interface KartView {
   /** Animação própria do veículo (água do jet ski, papel higiênico…). */
   animate?: (t: number, speed: number) => void;
   /** Estado da animação do chassi (giro e aceleração suavizados, para inclinar na curva e no freio). */
-  motion: { heading: number; speed: number; y: number; yawRate: number; accel: number; climb: number; ready: boolean };
+  motion: { heading: number; speed: number; y: number; yawRate: number; accel: number; climb: number; index: number; ready: boolean };
   /** Água espirrando nas rodas (atravessando o rio). */
   splash: THREE.Group;
 }
@@ -399,7 +399,7 @@ export function buildKart(characterId: string, name: string, bot: boolean): Kart
   nameTag.position.set(0, seat.y + 4.05, 0); // acima da ponta da camisinha (escudo)
   root.add(nameTag);
 
-  const motion = { heading: 0, speed: 0, y: 0, yawRate: 0, accel: 0, climb: 0, ready: false };
+  const motion = { heading: 0, speed: 0, y: 0, yawRate: 0, accel: 0, climb: 0, index: -1, ready: false };
   root.rotation.order = "YXZ"; // vira (y) e depois empina na rampa (x)
   const splash = buildSplash();
   root.add(splash);

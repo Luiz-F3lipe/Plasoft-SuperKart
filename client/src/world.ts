@@ -1,9 +1,10 @@
 /** Cenário: pista, zebras, muros, largada, caixas de item, árvores e prédios. */
 import * as THREE from "three";
-import { BOOST_PAD, itemBoxPositions, JONAS_RAMOS_PARK, LAGES_TOUR, pointAt, type Track } from "@plasoft/shared";
+import { BOOST_PAD, FRESHWATER_BEACH, itemBoxPositions, JONAS_RAMOS_PARK, LAGES_TOUR, pointAt, type Track } from "@plasoft/shared";
 import { BRAND, brandTexture, buildHills, buildPlasoftScenery, drawLogo } from "./plasoftScenery";
 import { buildJonasRamosScenery } from "./jonasRamosScenery";
 import { buildLagesScenery } from "./lagesScenery";
+import { buildPraiaScenery } from "./praiaScenery";
 
 function rng(seed: number) {
   return () => {
@@ -152,22 +153,39 @@ function buildBridgeDeck(track: Track, span: boolean[]) {
   return g;
 }
 
-/** Vau: lâmina de água por cima do asfalto, de muro a muro, com espuma nas bordas. */
+/** Trechos na água: lâmina de água por cima do asfalto, de muro a muro, com espuma nas pontas. */
 function buildFords(track: Track) {
   const g = new THREE.Group();
-  const water = new THREE.MeshStandardMaterial({ color: "#3f86b5", transparent: true, opacity: 0.72, roughness: 0.15, metalness: 0.1 });
+  const water = new THREE.MeshStandardMaterial({ color: "#3f86b5", transparent: true, opacity: 0.72, roughness: 0.15, metalness: 0.1, side: THREE.DoubleSide });
   const foam = new THREE.MeshStandardMaterial({ color: "#f2fbff", transparent: true, opacity: 0.85, roughness: 0.4 });
+  const W = track.wallDist + 3;
   for (const w of track.water) {
-    const p = pointAt(track, w.d);
-    const sheet = new THREE.Mesh(new THREE.BoxGeometry(track.wallDist * 2 + 6, 0.35, w.half * 2), water);
-    sheet.position.set(p.x, track.heights[p.index] + 0.12, p.z);
-    sheet.rotation.y = p.heading;
+    const pos: number[] = [];
+    for (let i = w.from; i < w.to; i++) {
+      const a = track.points[i];
+      const b = track.points[i + 1];
+      const ta = track.tangents[i];
+      const tb = track.tangents[i + 1];
+      const ya = track.heights[i] + 0.25;
+      const yb = track.heights[i + 1] + 0.25;
+      const p1 = [a.x + ta.z * W, ya, a.z - ta.x * W];
+      const p2 = [a.x - ta.z * W, ya, a.z + ta.x * W];
+      const p3 = [b.x + tb.z * W, yb, b.z - tb.x * W];
+      const p4 = [b.x - tb.z * W, yb, b.z + tb.x * W];
+      pos.push(...p1, ...p3, ...p2, ...p2, ...p3, ...p4);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.computeVertexNormals();
+    const sheet = new THREE.Mesh(geo, water);
     sheet.receiveShadow = true;
     g.add(sheet);
-    for (const s of [-1, 1]) {
-      const f = new THREE.Mesh(new THREE.BoxGeometry(track.wallDist * 2 + 6, 0.38, 0.8), foam);
-      f.position.set(0, 0, s * (w.half - 0.4));
-      sheet.add(f);
+    for (const i of [w.from, w.to]) {
+      const p = track.points[i];
+      const f = new THREE.Mesh(new THREE.BoxGeometry(W * 2, 0.3, 0.9), foam);
+      f.position.set(p.x, track.heights[i] + 0.2, p.z);
+      f.rotation.y = Math.atan2(track.tangents[i].x, track.tangents[i].z);
+      g.add(f);
     }
   }
   return g;
@@ -391,6 +409,8 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
   const farFromTrack = (x: number, z: number, min: number) =>
     track.points.every((p, i) => i % 4 !== 0 || (p.x - x) ** 2 + (p.z - z) ** 2 > min * min);
   let animateScenery: ((time: number) => void) | undefined;
+  /** Prédios em volta do mapa (a praia de rio não tem). */
+  let skyline = true;
   let scenery: THREE.Group;
   if (track.def.id === JONAS_RAMOS_PARK.id) {
     const park = buildJonasRamosScenery(track, farFromTrack);
@@ -400,6 +420,12 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
     const lages = buildLagesScenery(track, farFromTrack);
     scenery = lages.group;
     animateScenery = lages.update;
+  } else if (track.def.id === FRESHWATER_BEACH.id) {
+    const praia = buildPraiaScenery(track, farFromTrack);
+    scenery = praia.group;
+    animateScenery = praia.update;
+    (grass.material as THREE.MeshStandardMaterial).color.set(praia.ground);
+    skyline = praia.skyline;
   } else {
     scenery = buildPlasoftScenery(track, farFromTrack);
   }
@@ -438,7 +464,7 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
       }
   });
   windows.wrapS = windows.wrapT = THREE.RepeatWrapping;
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < (skyline ? 90 : 0); i++) {
     const ang = rand() * Math.PI * 2;
     const r = span * 0.85 + rand() * span * 0.35;
     const x = cx + Math.cos(ang) * r;
