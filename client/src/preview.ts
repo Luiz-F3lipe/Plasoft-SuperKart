@@ -62,6 +62,16 @@ function placeCamera() {
     camera.updateProjectionMatrix();
     return;
   }
+  if (view === "solo") {
+    // ?view=solo&only=N: só o veículo N, de 3/4 pela frente (use ?yaw= para girar)
+    const i = params.has("only") ? Number(params.get("only")) : 0;
+    const x = (i - (CHARACTERS.length - 1) / 2) * 3.6;
+    camera.position.set(x + 4.2, 2.6, 5.2);
+    camera.lookAt(x, 0.9, 0);
+    camera.fov = 38;
+    camera.updateProjectionMatrix();
+    return;
+  }
   if (view === "back") camera.position.set(0, 5, -16);
   else if (view === "side") camera.position.set(-20, 4, 6);
   else if (view === "close") camera.position.set(0, 3.2, 5.5);
