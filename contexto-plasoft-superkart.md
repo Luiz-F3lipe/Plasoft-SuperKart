@@ -214,3 +214,19 @@ Pendências:
   - Barracas (Tapajós, açaí), guarda-sóis de palha, a placa "PRAIA DE ÁGUA DOCE — SIM, É PRAIA. CONFIA. — FRANTCHELLE" e "ÁGUA DOCE, SEM SAL / PODE BEBER (NÃO BEBA)".
   - O cenário pode trocar a cor do chão (`ground`: areia) e desligar os prédios em volta (`skyline: false`).
 - Benchmark: `TRACK=praia npm run bench:bots -w server -- dificil`. Tempos de 2 voltas: Normal ~104 s, Difícil ~98 s, Insano ~96 s. No Difícil, os 7 bots chegam dentro de 3 s.
+
+## Otimização para PC fraco (10/12/2026, branch `otimizacao-pc-fraco`)
+- **Qualidade gráfica** em Configurações → Gráficos: Automático (padrão), Baixo, Médio ou Alto. A escolha fica salva no navegador (`psk-quality`). Presets em `client/src/quality.ts`:
+  - **Alto**: igual ao que era antes (resolução até 2x, antialias, sombra da pista inteira 4096², desfoque atrás dos menus).
+  - **Médio**: resolução 1x, sem antialias, sombra só num quadrado de 140 m em volta da câmera (1024²; anda de texel em texel para não tremer).
+  - **Baixo**: 75% da resolução, sem antialias, sem sombra, materiais Lambert no lugar dos PBR (`useCheapMaterials`), sem desfoque nos menus.
+  - **Automático**: chuta pelo nome da placa (renderização por software → Baixo; Intel antiga → Baixo ou Médio; NVIDIA/Radeon → Alto) e desce um nível sozinho se ficar uns 3 s abaixo de 40 FPS. Nunca sobe sozinho.
+  - "Mostrar FPS na tela" (`psk-fps`) mostra o FPS e o nível em uso.
+- **Malhas juntadas** (`client/src/optimize.ts`, vale para todos os níveis): `mergeStatic` junta tudo que não se mexe numa malha por material (materiais repetidos viram um só). Cenário e karts caíram de 1.500–2.500 para 100–580 chamadas de desenho por quadro.
+  - O que é animado é achado sozinho por `findAnimated`, que roda a animação em alguns instantes e vê o que mudou. Cenário novo não precisa marcar nada, mas a animação tem que passar pelo `update` do cenário (ou pelo `animate` do veículo).
+  - Peças paradas dentro de algo animado (cara na rede, torcida) são juntadas presas a ele. Transparentes e objetos escondidos ficam como estão.
+  - Prédios repetem a textura pelo UV (`repeatUv`) em vez de clonar a textura, para dividir o material.
+- HUD: o texto só é trocado quando muda; o traçado do minimapa é desenhado uma vez por pista; a camada da fumaça sai da página quando não tem fumaça; a checagem de erro de shader fica só no desenvolvimento.
+- Medir: `trackview.html?track=lages&q=baixo&bench=1` escreve na página o tempo por quadro, as chamadas de desenho e os triângulos (60 quadros pela volta). Rodando no Chrome headless com SwiftShader (renderização por software, o pior caso), em ms por quadro:
+  - `main`: ~140–180. Alto: ~120–134. Médio: ~60–69. Baixo: ~20–24.
+  - Corrida com 8 karts, só por software: `main` ~4–5 FPS, Baixo ~32 FPS. Com a GPU (AMD integrada), o Médio fica nos 60 FPS.

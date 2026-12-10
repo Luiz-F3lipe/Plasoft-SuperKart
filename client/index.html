@@ -9,6 +9,7 @@
   </head>
   <body>
     <canvas id="game"></canvas>
+    <div id="fps" class="fps hidden"></div>
 
     <!-- Menu inicial -->
     <section id="menu" class="screen">
@@ -150,6 +151,12 @@
           <label><span>Música</span><input id="vol-music" type="range" min="0" max="100" /><b id="vol-music-v"></b></label>
           <label><span>Efeitos</span><input id="vol-sfx" type="range" min="0" max="100" /><b id="vol-sfx-v"></b></label>
         </div>
+        <h3 class="settings-section">🖥️ Gráficos</h3>
+        <div class="volumes">
+          <label><span>Qualidade</span><select id="quality" class="quality-select"></select><b></b></label>
+          <label class="check"><input id="show-fps" type="checkbox" /><span>Mostrar FPS na tela</span></label>
+        </div>
+        <p class="hint">PC fraco? Use <b>Baixo</b>. No <b>Automático</b> o jogo baixa a qualidade sozinho se ficar lento.</p>
         <div class="row">
           <button id="binds-reset" class="btn small">Restaurar padrão</button>
           <button id="settings-close" class="btn primary">Fechar</button>

@@ -39,6 +39,8 @@ import { ALL_ITEM_ICONS, itemIconHtml } from "./itemIcons";
 import { showcase } from "./showcase";
 import { getVolumes, playSfx, setListener, setMusic, setVolumes, unlockAudio, updateEngine, type Sfx, type Volumes } from "./audio";
 import { buildWorld } from "./world";
+import { useCheapMaterials } from "./optimize";
+import { currentLevel, detectGpu, getQualitySetting, QUALITY, setQualitySetting, stepDown, type QualitySetting } from "./quality";
 import {
   ACTIONS,
   captureNextKey,
@@ -59,10 +61,16 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 // ------------------------------------------------------------------ cena
 
 let track = buildTrack(getTrackDef(DEFAULT_TRACK));
-const canvas = $<HTMLCanvasElement>("game");
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.shadowMap.enabled = true;
+/** Antialias só pode ser escolhido ao criar o contexto: trocar exige um canvas novo. */
+function makeRenderer(antialias: boolean, canvas: HTMLCanvasElement) {
+  const r = new THREE.WebGLRenderer({ canvas, antialias, powerPreference: "high-performance" });
+  r.shadowMap.enabled = true;
+  // Conferir erro de shader trava cada compilação esperando a placa: só no desenvolvimento
+  r.debug.checkShaderErrors = import.meta.env.DEV;
+  return r;
+}
+const gpu = detectGpu();
+let renderer = makeRenderer(QUALITY[currentLevel(gpu)].antialias, $<HTMLCanvasElement>("game"));
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 1400);
 let world = buildWorld(scene, track);
@@ -73,7 +81,32 @@ function resize() {
   camera.updateProjectionMatrix();
 }
 window.addEventListener("resize", resize);
-resize();
+
+/** Põe na cena já com os materiais do nível de qualidade em uso. */
+function addToScene(o: THREE.Object3D) {
+  scene.add(o);
+  useCheapMaterials(o, QUALITY[currentLevel(gpu)].cheapMaterials);
+}
+
+/** Aplica o nível de qualidade em uso: resolução, antialias, sombras e desfoque dos menus. */
+function applyQuality() {
+  const q = QUALITY[currentLevel(gpu)];
+  if (renderer.getContextAttributes()?.antialias !== q.antialias) {
+    const old = renderer.domElement;
+    const canvas = document.createElement("canvas");
+    canvas.id = old.id;
+    old.replaceWith(canvas);
+    renderer.dispose();
+    renderer.forceContextLoss();
+    renderer = makeRenderer(q.antialias, canvas);
+  }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.maxPixelRatio));
+  resize();
+  world.setShadows(q.shadows);
+  useCheapMaterials(scene, q.cheapMaterials);
+  document.body.classList.toggle("no-blur", !q.blurMenus);
+  fpsMeter.reset();
+}
 
 // ------------------------------------------------------------------ menu
 
@@ -153,6 +186,29 @@ for (const key of ["master", "music", "sfx"] as const) {
   // Solta o controle: toca um efeito de exemplo
   input.onchange = () => playSfx(key === "music" ? "lap" : "pickup");
 }
+
+// Gráficos: qualidade e contador de FPS
+const qualitySelect = $<HTMLSelectElement>("quality");
+function renderQualityOptions() {
+  const auto = `Automático (agora: ${QUALITY[currentLevel(gpu)].label})`;
+  qualitySelect.replaceChildren(
+    new Option(getQualitySetting() === "auto" ? auto : "Automático", "auto"),
+    ...(["baixo", "medio", "alto"] as const).map((l) => new Option(QUALITY[l].label, l)),
+  );
+  qualitySelect.value = getQualitySetting();
+}
+qualitySelect.onchange = () => {
+  setQualitySetting(qualitySelect.value as QualitySetting);
+  applyQuality();
+  renderQualityOptions();
+};
+const fpsToggle = $<HTMLInputElement>("show-fps");
+fpsToggle.checked = store.get("psk-fps") === "1";
+fpsToggle.onchange = () => {
+  store.set("psk-fps", fpsToggle.checked ? "1" : "0");
+  $("fps").classList.toggle("hidden", !fpsToggle.checked);
+};
+$("fps").classList.toggle("hidden", !fpsToggle.checked);
 
 /** Som de cada item quando é usado. */
 const USE_SFX: Record<ItemType, Sfx> = { bola: "throw", banana: "banana", cafe: "coffee", narguile: "narguile", trello: "trello", camisinha: "shield" };
@@ -642,7 +698,7 @@ function syncKartViews(s: Snapshot) {
       v.root.position.set(k.x, 0, k.z);
       v.root.rotation.y = k.heading;
       if (k.id === myId) v.nameTag.visible = false;
-      scene.add(v.root);
+      addToScene(v.root);
       kartViews.set(k.id, v);
     }
   }
@@ -889,7 +945,7 @@ function syncObjects(s: Snapshot, time: number) {
     if (!m) {
       m = objectMesh(o.type);
       m.position.set(o.x, o.y, o.z);
-      scene.add(m);
+      addToScene(m);
       objectViews.set(o.id, m);
     }
     // Mesmo tempo de desenho dos karts: o item encosta no kart na tela quando acerta de verdade
@@ -932,29 +988,43 @@ function useTrack(id: string) {
   track = buildTrack(getTrackDef(id));
   world.dispose();
   world = buildWorld(scene, track);
+  world.setShadows(QUALITY[currentLevel(gpu)].shadows);
+  addToScene(world.group);
+  fpsMeter.reset(); // o quadro de montar a pista não conta
   toMM = fitMinimap();
+  minimapTrack = null;
   baseFog.far = 0; // a neblina do narguilé volta a partir da neblina da pista nova
+}
+
+/** Desenho da pista no minimapa: feito uma vez por pista, cada quadro só copia. */
+let minimapTrack: HTMLCanvasElement | null = null;
+function drawMinimapTrack() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 220;
+  const g = c.getContext("2d")!;
+  g.lineJoin = "round";
+  g.beginPath();
+  track.points.forEach((p, i) => {
+    const [x, y] = toMM(p.x, p.z);
+    if (i) g.lineTo(x, y);
+    else g.moveTo(x, y);
+  });
+  g.closePath();
+  g.strokeStyle = "#ddd";
+  g.lineWidth = 12;
+  g.stroke();
+  g.strokeStyle = "#555";
+  g.lineWidth = 8;
+  g.stroke();
+  const [sx, sy] = toMM(track.points[0].x, track.points[0].z);
+  g.fillStyle = "#fff";
+  g.fillRect(sx - 6, sy - 2, 12, 4);
+  return c;
 }
 
 function drawMinimap(karts: { x: number; z: number; character: string; me: boolean }[]) {
   mm.clearRect(0, 0, 220, 220);
-  mm.lineJoin = "round";
-  mm.beginPath();
-  track.points.forEach((p, i) => {
-    const [x, y] = toMM(p.x, p.z);
-    if (i) mm.lineTo(x, y);
-    else mm.moveTo(x, y);
-  });
-  mm.closePath();
-  mm.strokeStyle = "#ddd";
-  mm.lineWidth = 12;
-  mm.stroke();
-  mm.strokeStyle = "#555";
-  mm.lineWidth = 8;
-  mm.stroke();
-  const [sx, sy] = toMM(track.points[0].x, track.points[0].z);
-  mm.fillStyle = "#fff";
-  mm.fillRect(sx - 6, sy - 2, 12, 4);
+  mm.drawImage((minimapTrack ??= drawMinimapTrack()), 0, 0);
   for (const k of [...karts].sort((a, b) => Number(a.me) - Number(b.me))) {
     const [x, y] = toMM(k.x, k.z);
     mm.beginPath();
@@ -968,17 +1038,23 @@ function drawMinimap(karts: { x: number; z: number; character: string; me: boole
 }
 
 
+/** Só mexe no texto quando muda: trocar o texto a cada quadro obriga o navegador a refazer o layout. */
+function setText(id: string, text: string) {
+  const el = $(id);
+  if (el.textContent !== text) el.textContent = text;
+}
+
 function updateHud(s: Snapshot, mine: KartSnap | undefined, speed: number, lookBack: boolean, now: number) {
   const spectating = !mine && s.phase !== "lobby";
   $("spectating").classList.toggle("hidden", !spectating);
   const k = mine ?? [...s.karts].sort((a, b) => a.place - b.place)[0];
   if (!k) return;
   const ch = getCharacter(k.character);
-  $("hud-place").textContent = `${k.place}º`;
-  $("hud-of").textContent = `/${s.karts.length}`;
-  $("hud-speed").textContent = String(Math.round(Math.abs(speed) * SPEED_TO_KMH));
-  $("hud-lap").textContent = k.finished ? "Chegada!" : `Volta ${k.lap}/${s.laps}`;
-  $("hud-time").textContent = formatTime(k.finished ? k.finishTime : s.raceTime);
+  setText("hud-place", `${k.place}º`);
+  setText("hud-of", `/${s.karts.length}`);
+  setText("hud-speed", String(Math.round(Math.abs(speed) * SPEED_TO_KMH)));
+  setText("hud-lap", k.finished ? "Chegada!" : `Volta ${k.lap}/${s.laps}`);
+  setText("hud-time", formatTime(k.finished ? k.finishTime : s.raceTime));
   const slot = $("hud-item");
   slot.classList.toggle("rolling", k.rolling > 0);
   const rollIdx = Math.floor(now / 90) % ALL_ITEM_ICONS.length;
@@ -1000,10 +1076,11 @@ function updateHud(s: Snapshot, mine: KartSnap | undefined, speed: number, lookB
     lastWarningBeep = now;
     playSfx("warning");
   }
-  slot.title = k.item ? ITEMS[k.item].name : "";
+  const title = k.item ? ITEMS[k.item].name : "";
+  if (slot.title !== title) slot.title = title;
   $("hud-lookback").classList.toggle("hidden", !lookBack);
-  $("hud-name").textContent = k.name;
-  $("hud-name").style.background = ch.kartColor;
+  setText("hud-name", k.name);
+  if ($("hud-name").dataset.color !== ch.kartColor) $("hud-name").style.background = $("hud-name").dataset.color = ch.kartColor;
   const avatar = $("hud-avatar");
   if (avatar.dataset.char !== ch.id) {
     avatar.dataset.char = ch.id;
@@ -1015,7 +1092,7 @@ function updateHud(s: Snapshot, mine: KartSnap | undefined, speed: number, lookB
   if (s.phase === "countdown") cd = String(Math.max(1, Math.floor(s.timer)));
   if (cd && Number(cd) !== lastCountdown) playSfx("countdown");
   lastCountdown = cd ? Number(cd) : -1;
-  $("hud-countdown").textContent = cd;
+  setText("hud-countdown", cd);
   $("hud-banner").style.display = now < bannerUntil ? "block" : "none";
 }
 
@@ -1026,7 +1103,10 @@ function updateSmokeScreen(remaining: number, dt: number) {
   const target = Math.min(1, remaining / 0.8); // some suave no finalzinho
   smokeLevel += (target - smokeLevel) * Math.min(1, dt * (target > smokeLevel ? 6 : 2));
   if (smokeLevel < 0.002) smokeLevel = 0;
-  $("smoke").style.opacity = String(smokeLevel * 0.9);
+  const smoke = $("smoke");
+  smoke.style.opacity = String(smokeLevel * 0.9);
+  // Sem fumaça: some de vez (os 10 puffs animados custam mesmo transparentes)
+  smoke.style.display = smokeLevel > 0 ? "" : "none";
 
   const fog = scene.fog as THREE.Fog | null;
   if (!fog) return;
@@ -1065,6 +1145,43 @@ function fadeNameTags() {
   }
 }
 
+/**
+ * Medidor de FPS: mostra na tela (se ligado) e, no automático, baixa um nível de qualidade
+ * quando o jogo passa uns 3 s abaixo de 40 FPS.
+ */
+const fpsMeter = {
+  frames: 0,
+  ms: 0,
+  /** Segundos ignorados depois de trocar a qualidade ou a pista (compilação de shaders). */
+  settle: 2,
+  slowWindows: 0,
+  reset() {
+    this.frames = this.ms = this.slowWindows = 0;
+    this.settle = 2;
+  },
+  tick(ms: number) {
+    if (document.hidden || ms > 250) return; // aba escondida ou engasgo isolado
+    if (this.settle > 0) {
+      this.settle -= ms / 1000;
+      return;
+    }
+    this.frames++;
+    this.ms += ms;
+    if (this.ms < 500) return;
+    const fps = (this.frames * 1000) / this.ms;
+    this.frames = this.ms = 0;
+    if (fpsToggle.checked) $("fps").textContent = `${Math.round(fps)} FPS · ${QUALITY[currentLevel(gpu)].label}`;
+    this.slowWindows = fps < 40 ? this.slowWindows + 1 : 0;
+    if (this.slowWindows >= 6 && stepDown(gpu)) {
+      applyQuality();
+      renderQualityOptions();
+      banner(`Gráficos: ${QUALITY[currentLevel(gpu)].label} (automático)`, 2500);
+    }
+  },
+};
+applyQuality();
+renderQualityOptions();
+
 function clampAbs(v: number, lim: number) {
   return v > lim ? lim : v < -lim ? -lim : v;
 }
@@ -1073,6 +1190,7 @@ let elapsed = 0;
 
 function frame() {
   const now = performance.now();
+  fpsMeter.tick(now - lastFrame);
   const dt = Math.min(0.05, (now - lastFrame) / 1000);
   lastFrame = now;
   elapsed += dt;
@@ -1228,10 +1346,11 @@ function frame() {
     const p = track.points[i];
     const t = track.tangents[i];
     camera.position.set(p.x - t.x * 18 + t.z * 10, 9, p.z - t.z * 18 - t.x * 10);
-    camera.lookAt(p.x + t.x * 10, 1, p.z + t.z * 10);
+    camLook.set(p.x + t.x * 10, 1, p.z + t.z * 10);
+    camera.lookAt(camLook);
   }
 
-  world.update(elapsed, s?.boxes ?? []);
+  world.update(elapsed, s?.boxes ?? [], camLook);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }

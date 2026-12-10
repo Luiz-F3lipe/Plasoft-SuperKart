@@ -144,3 +144,9 @@ kbd { background: #fff; color: #111; border-radius: 4px; padding: 0 5px; font-fa
 .volumes label { display: grid; grid-template-columns: 70px 1fr 42px; align-items: center; gap: 10px; font-weight: bold; text-align: left; }
 .volumes input[type="range"] { width: 100%; accent-color: #2f7be6; }
 .volumes b { text-align: right; font-size: 14px; color: #556; }
+.quality-select { font-size: 15px; padding: 6px 8px; border-radius: 8px; border: 2px solid #ccd; font-family: inherit; }
+.volumes label.check { display: flex; gap: 8px; font-weight: normal; }
+
+/* Qualidade gráfica */
+body.no-blur .screen { backdrop-filter: none; }
+.fps { position: fixed; bottom: 6px; left: 50%; transform: translateX(-50%); z-index: 30; background: rgba(0,0,0,.6); color: #fff; font: bold 13px monospace; padding: 2px 8px; border-radius: 6px; pointer-events: none; }

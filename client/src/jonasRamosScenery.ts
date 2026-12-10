@@ -8,6 +8,7 @@
  */
 import * as THREE from "three";
 import { type Track } from "@plasoft/shared";
+import { repeatUv } from "./optimize";
 import { besideTrack, palm } from "./plasoftScenery";
 
 type Pt = [number, number];
@@ -486,6 +487,13 @@ export function buildJonasRamosScenery(track: Track, isClear: (x: number, z: num
       }
     }),
   );
+  // Repetição da fachada vai no UV de cada prédio: todos dividem os mesmos materiais
+  const facadeMats = facades.map((tex) => {
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 });
+  });
+  const roofTile = new THREE.MeshStandardMaterial({ color: "#b5634a", roughness: 0.9 });
+  const roofFlat = new THREE.MeshStandardMaterial({ color: "#c9c4ba", roughness: 0.9 });
   const placed: { x: number; z: number; r: number }[] = [];
   for (let d = 0; d < track.length; d += 22) {
     const w = 13 + rand() * 9;
@@ -497,13 +505,9 @@ export function buildJonasRamosScenery(track: Track, isClear: (x: number, z: num
     const { x, z } = b.position;
     if (!isClear(x, z, track.wallDist + 6 + r) || placed.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + r + 3)) continue;
     placed.push({ x, z, r });
-    const tex = facades[Math.floor(rand() * facades.length)].clone();
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(w / 10, h / 14);
-    tex.needsUpdate = true;
-    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 });
-    const roofMat = new THREE.MeshStandardMaterial({ color: h < 20 ? "#b5634a" : "#c9c4ba", roughness: 0.9 });
-    const tower = new THREE.Mesh(new THREE.BoxGeometry(w, h, depth), [mat, mat, roofMat, roofMat, mat, mat]);
+    const mat = facadeMats[Math.floor(rand() * facadeMats.length)];
+    const roofMat = h < 20 ? roofTile : roofFlat;
+    const tower = new THREE.Mesh(repeatUv(new THREE.BoxGeometry(w, h, depth), w / 10, h / 14), [mat, mat, roofMat, roofMat, mat, mat]);
     tower.position.y = h / 2;
     tower.castShadow = tower.receiveShadow = true;
     b.add(tower);

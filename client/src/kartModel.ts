@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { getCharacter, type CharacterDef } from "@plasoft/shared";
 import { buildDriver } from "./caricature";
+import { findAnimated, mergeStatic } from "./optimize";
 import { buildBurger, buildCorn, buildJetski, buildToilet, buildWreck, type VehicleParts } from "./vehicles";
 
 export interface KartView {
@@ -403,5 +404,9 @@ export function buildKart(characterId: string, name: string, bot: boolean): Kart
   root.rotation.order = "YXZ"; // vira (y) e depois empina na rampa (x)
   const splash = buildSplash();
   root.add(splash);
+
+  // Peças que não se mexem (chassi, piloto) viram poucas malhas: cada kart tinha centenas de peças
+  const animated = animate ? findAnimated(body, (t, i) => animate(t, i * 12)) : new Set<THREE.Object3D>();
+  mergeStatic(body, new Set([...wheels, ...frontWheels, boostFlame, smokeCloud, shield, ...animated]), animated);
   return { root, body, wheels, frontWheels, boostFlame, smokeCloud, shield, nameTag, animate, motion, splash };
 }

@@ -5,6 +5,7 @@ import { BRAND, brandTexture, buildHills, buildPlasoftScenery, drawLogo } from "
 import { buildJonasRamosScenery } from "./jonasRamosScenery";
 import { buildLagesScenery } from "./lagesScenery";
 import { buildPraiaScenery } from "./praiaScenery";
+import { findAnimated, mergeStatic, repeatUv } from "./optimize";
 
 function rng(seed: number) {
   return () => {
@@ -191,10 +192,20 @@ function buildFords(track: Track) {
   return g;
 }
 
+/** Sombra só perto da câmera (qualidade média): metade do lado do quadrado coberto, em metros. */
+const NEAR_SHADOW_HALF = 70;
+/** Direção do sol (de onde ele vem, a partir do ponto iluminado). */
+const SUN_OFFSET = new THREE.Vector3(120, 220, 70);
+const SUN_ROT = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(SUN_OFFSET, new THREE.Vector3(), THREE.Object3D.DEFAULT_UP));
+const SUN_ROT_INV = SUN_ROT.clone().invert();
+
 export interface World {
   group: THREE.Group;
   itemBoxes: THREE.Group[];
-  update(time: number, activeBoxes: boolean[]): void;
+  /** `focus`: para onde a câmera olha (a sombra "perto" segue esse ponto). */
+  update(time: number, activeBoxes: boolean[], focus?: THREE.Vector3): void;
+  /** Sombras: nenhuma, só perto da câmera ou a pista inteira (qualidade gráfica). */
+  setShadows(mode: "off" | "near" | "full"): void;
   /** Tira o cenário da cena e libera a memória da GPU (troca de pista). */
   dispose(): void;
 }
@@ -217,20 +228,46 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
   scene.fog = new THREE.Fog("#cfe6ff", 160, 720);
   group.add(new THREE.HemisphereLight("#ffffff", "#5c8a3a", 1.1));
   const sun = new THREE.DirectionalLight("#fff4dd", 2.2);
-  sun.position.set(80, 140, 40);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(4096, 4096);
   sun.shadow.normalBias = 0.04; // rampas do viaduto: evita listras de sombra no asfalto inclinado
   const sc = sun.shadow.camera;
-  const half = span / 2 + 60;
-  sc.left = -half;
-  sc.right = half;
-  sc.top = half;
-  sc.bottom = -half;
   sc.far = 700;
-  sun.position.set(cx + 120, 220, cz + 70);
-  sun.target.position.set(cx, 0, cz);
   group.add(sun, sun.target);
+  let shadowMode: "off" | "near" | "full" = "full";
+  /** Sombra da pista inteira (4096²) ou só de um quadrado em volta da câmera (1024², bem mais leve). */
+  const setShadows = (mode: "off" | "near" | "full") => {
+    shadowMode = mode;
+    sun.castShadow = mode !== "off";
+    const size = mode === "full" ? 4096 : 1024;
+    if (sun.shadow.mapSize.x !== size) {
+      sun.shadow.mapSize.set(size, size);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+    }
+    const half = mode === "near" ? NEAR_SHADOW_HALF : span / 2 + 60;
+    sc.left = sc.bottom = -half;
+    sc.right = sc.top = half;
+    sc.updateProjectionMatrix();
+    if (mode !== "near") {
+      sun.target.position.set(cx, 0, cz);
+      sun.position.copy(sun.target.position).add(SUN_OFFSET);
+    }
+  };
+  setShadows("full");
+  /**
+   * Sombra "perto": o quadrado da sombra acompanha a câmera, andando de texel em texel
+   * (no plano do sol) para a borda das sombras não ficar tremendo.
+   */
+  const shadowFocus = new THREE.Vector3();
+  const followShadow = (focus: THREE.Vector3) => {
+    const texel = (NEAR_SHADOW_HALF * 2) / sun.shadow.mapSize.x;
+    shadowFocus.copy(focus).applyQuaternion(SUN_ROT_INV);
+    shadowFocus.x = Math.round(shadowFocus.x / texel) * texel;
+    shadowFocus.y = Math.round(shadowFocus.y / texel) * texel;
+    shadowFocus.applyQuaternion(SUN_ROT);
+    sun.target.position.copy(shadowFocus);
+    sun.position.copy(shadowFocus).add(SUN_OFFSET);
+  };
 
   // Grama
   // Subdividida e empurrada para trás no depth: triângulos gigantes perdiam para o asfalto
@@ -464,6 +501,8 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
       }
   });
   windows.wrapS = windows.wrapT = THREE.RepeatWrapping;
+  // Repetição das janelas vai no UV de cada prédio: todos dividem o mesmo material
+  const windowsMat = new THREE.MeshStandardMaterial({ map: windows });
   for (let i = 0; i < (skyline ? 90 : 0); i++) {
     const ang = rand() * Math.PI * 2;
     const r = span * 0.85 + rand() * span * 0.35;
@@ -471,34 +510,39 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
     const z = cz + Math.sin(ang) * r;
     const h = 12 + rand() * 40;
     const w = 10 + rand() * 12;
-    const tex = windows.clone();
-    tex.repeat.set(w / 10, h / 14);
-    tex.needsUpdate = true;
-    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), new THREE.MeshStandardMaterial({ map: tex }));
+    const b = new THREE.Mesh(repeatUv(new THREE.BoxGeometry(w, h, w), w / 10, h / 14), windowsMat);
     b.position.set(x, h / 2, z);
     group.add(b);
   }
 
+  const update = (time: number, activeBoxes: boolean[], focus?: THREE.Vector3) => {
+    if (shadowMode === "near" && focus) followShadow(focus);
+    animateScenery?.(time);
+    padTex.offset.y = -((time * 1.8) % 1);
+    itemBoxes.forEach((b, i) => {
+      b.visible = activeBoxes[i] ?? true;
+      b.rotation.y = time * 1.5;
+      b.rotation.x = Math.sin(time * 2 + i) * 0.3;
+      b.position.y = b.userData.baseY + 1.3 + Math.sin(time * 3 + i) * 0.2;
+    });
+  };
+  // Tudo que não se mexe vira poucas malhas grandes (uma por material)
+  const animated = findAnimated(group, (t) => update(t, []));
+  mergeStatic(group, animated, animated);
+
   return {
     group,
     itemBoxes,
-    update(time, activeBoxes) {
-      animateScenery?.(time);
-      padTex.offset.y = -((time * 1.8) % 1);
-      itemBoxes.forEach((b, i) => {
-        b.visible = activeBoxes[i] ?? true;
-        b.rotation.y = time * 1.5;
-        b.rotation.x = Math.sin(time * 2 + i) * 0.3;
-        b.position.y = b.userData.baseY + 1.3 + Math.sin(time * 3 + i) * 0.2;
-      });
-    },
+    update,
+    setShadows,
     dispose() {
       scene.remove(group);
       group.traverse((o) => {
         if (o instanceof THREE.Light) o.dispose();
         if (!(o instanceof THREE.Mesh)) return;
         o.geometry.dispose();
-        for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        // Qualidade baixa: o material em uso é a cópia Lambert; o original fica guardado
+        for (const m of [o.material, o.userData.fullMaterial ?? []].flat() as THREE.Material[]) {
           for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose();
           m.dispose();
         }
