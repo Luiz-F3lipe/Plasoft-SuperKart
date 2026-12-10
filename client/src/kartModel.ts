@@ -78,22 +78,34 @@ export function animateShield(shield: THREE.Group, t: number) {
   shield.rotation.z = Math.sin(t * 3.1) * 0.06;
 }
 
+interface SmokePuff { a: number; r: number; y: number; s: number; sp: number }
+
+/**
+ * Nuvem do narguilé em volta da cabeça: 9 puffs numa malha instanciada só (um desenho por kart,
+ * em vez de 9 malhas transparentes). A cor de cada puff vai na instância; a opacidade é do kart.
+ */
 function buildSmokeCloud() {
   const g = new THREE.Group();
+  const puffs = new THREE.InstancedMesh(
+    SMOKE_GEO,
+    new THREE.MeshStandardMaterial({ color: "#ffffff", transparent: true, opacity: 0.75, roughness: 1, depthWrite: false }),
+    9,
+  );
+  // Os puffs andam: a esfera de corte calculada uma vez ficaria velha
+  puffs.frustumCulled = false;
+  const light = new THREE.Color("#d9d9d9");
+  const dark = new THREE.Color("#bdbdbd");
+  const data: SmokePuff[] = [];
   for (let i = 0; i < 9; i++) {
-    const m = new THREE.Mesh(
-      SMOKE_GEO,
-      new THREE.MeshStandardMaterial({ color: i % 3 ? "#d9d9d9" : "#bdbdbd", transparent: true, opacity: 0.75, roughness: 1, depthWrite: false }),
-    );
-    const a = (i / 9) * Math.PI * 2;
-    m.userData = { a, r: 0.9 + (i % 3) * 0.35, y: 2.2 + (i % 4) * 0.35, s: 0.55 + (i % 3) * 0.2, sp: 0.8 + (i % 5) * 0.25 };
-    g.add(m);
+    data.push({ a: (i / 9) * Math.PI * 2, r: 0.9 + (i % 3) * 0.35, y: 2.2 + (i % 4) * 0.35, s: 0.55 + (i % 3) * 0.2, sp: 0.8 + (i % 5) * 0.25 });
+    puffs.setColorAt(i, i % 3 ? light : dark);
   }
+  puffs.userData.puffs = data;
+  g.add(puffs);
   g.visible = false;
   return g;
 }
 
-/** Anima a nuvem (chamar todo frame quando visível). */
 /** Leque de gotas de água atrás das rodas (some quando sai do rio). */
 function buildSplash() {
   const g = new THREE.Group();
@@ -119,15 +131,23 @@ export function animateSplash(splash: THREE.Group, t: number, amount: number) {
   }
 }
 
+const smokeMatrix = new THREE.Matrix4();
+const smokePos = new THREE.Vector3();
+const smokeScale = new THREE.Vector3();
+const NO_ROTATION = new THREE.Quaternion();
+
+/** Anima a nuvem (chamar todo frame quando visível). */
 export function animateSmoke(cloud: THREE.Group, t: number, amount: number) {
-  cloud.children.forEach((m, i) => {
-    const d = m.userData as { a: number; r: number; y: number; s: number; sp: number };
+  const puffs = cloud.children[0] as THREE.InstancedMesh;
+  (puffs.userData.puffs as SmokePuff[]).forEach((d, i) => {
     const a = d.a + t * d.sp * 0.6;
     const breathe = 1 + Math.sin(t * d.sp * 2 + i) * 0.18;
-    m.position.set(Math.cos(a) * d.r, d.y + Math.sin(t * d.sp + i) * 0.25, Math.sin(a) * d.r);
-    m.scale.setScalar(d.s * breathe * (0.4 + 0.6 * amount));
-    ((m as THREE.Mesh).material as THREE.MeshStandardMaterial).opacity = 0.75 * amount;
+    smokePos.set(Math.cos(a) * d.r, d.y + Math.sin(t * d.sp + i) * 0.25, Math.sin(a) * d.r);
+    smokeScale.setScalar(d.s * breathe * (0.4 + 0.6 * amount));
+    puffs.setMatrixAt(i, smokeMatrix.compose(smokePos, NO_ROTATION, smokeScale));
   });
+  puffs.instanceMatrix.needsUpdate = true;
+  (puffs.material as THREE.MeshStandardMaterial).opacity = 0.75 * amount;
 }
 
 // Geometrias compartilhadas entre todos os karts

@@ -226,7 +226,10 @@ Pendências:
   - O que é animado é achado sozinho por `findAnimated`, que roda a animação em alguns instantes e vê o que mudou. Cenário novo não precisa marcar nada, mas a animação tem que passar pelo `update` do cenário (ou pelo `animate` do veículo).
   - Peças paradas dentro de algo animado (cara na rede, torcida) são juntadas presas a ele. Transparentes e objetos escondidos ficam como estão.
   - Prédios repetem a textura pelo UV (`repeatUv`) em vez de clonar a textura, para dividir o material.
-- HUD: o texto só é trocado quando muda; o traçado do minimapa é desenhado uma vez por pista; a camada da fumaça sai da página quando não tem fumaça; a checagem de erro de shader fica só no desenvolvimento.
+- HUD: o texto só é trocado quando muda; o traçado do minimapa é desenhado uma vez por pista; a checagem de erro de shader fica só no desenvolvimento.
+- Fumaça do narguilé (era o que mais derrubava o FPS):
+  - A cortina na tela eram 10 círculos de CSS gigantes e animados (10 camadas do tamanho da tela). Agora é um canvas de 240 px de largura (`drawSmokePuffs` em `main.ts`), esticado na tela, com os mesmos puffs e o mesmo vaivém. Ele sai da página quando não tem fumaça. Só a cortina, em 1920×1080 sem placa de vídeo: de 29 para 50 FPS (sem fumaça: 59).
+  - A nuvem em volta da cabeça virou uma `InstancedMesh` (um desenho por kart em vez de 9 malhas transparentes).
 - Medir: `trackview.html?track=lages&q=baixo&bench=1` escreve na página o tempo por quadro, as chamadas de desenho e os triângulos (60 quadros pela volta). Rodando no Chrome headless com SwiftShader (renderização por software, o pior caso), em ms por quadro:
   - `main`: ~140–180. Alto: ~120–134. Médio: ~60–69. Baixo: ~20–24.
   - Corrida com 8 karts, só por software: `main` ~4–5 FPS, Baixo ~32 FPS. Com a GPU (AMD integrada), o Médio fica nos 60 FPS.

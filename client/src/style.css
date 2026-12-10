@@ -112,24 +112,8 @@ kbd { background: #fff; color: #111; border-radius: 4px; padding: 0 5px; font-fa
   .logo { font-size: 32px; }
 }
 
-/* Fumaça do narguilé: puffs grandes passeando pela tela, deixando só frestas */
-.smoke { position: absolute; inset: 0; opacity: 0; overflow: hidden; pointer-events: none; transition: opacity .15s linear; }
-.smoke i { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; background: radial-gradient(circle, rgba(225,225,225,.97) 0%, rgba(205,205,205,.9) 35%, rgba(190,190,190,0) 70%); animation: smoke-drift 7s ease-in-out infinite alternate; }
-.smoke i:nth-child(1) { left: -30vmax; top: -25vmax; animation-duration: 6s; }
-.smoke i:nth-child(2) { left: 20vw; top: -35vmax; animation-duration: 8s; animation-delay: -2s; }
-.smoke i:nth-child(3) { right: -30vmax; top: -15vmax; animation-duration: 7s; animation-delay: -4s; }
-.smoke i:nth-child(4) { left: -25vmax; bottom: -30vmax; animation-duration: 9s; animation-delay: -1s; }
-.smoke i:nth-child(5) { left: 25vw; bottom: -35vmax; animation-duration: 6.5s; animation-delay: -3s; }
-.smoke i:nth-child(6) { right: -25vmax; bottom: -25vmax; animation-duration: 7.5s; animation-delay: -5s; }
-.smoke i:nth-child(7) { left: 10vw; top: 5vh; width: 55vmax; height: 55vmax; animation-duration: 5s; animation-delay: -2.5s; }
-.smoke i:nth-child(8) { right: 5vw; top: 15vh; width: 50vmax; height: 50vmax; animation-duration: 5.5s; animation-delay: -1.5s; }
-.smoke i:nth-child(9) { left: 30vw; top: 20vh; width: 45vmax; height: 45vmax; animation-duration: 4.5s; }
-.smoke i:nth-child(10) { left: -5vw; top: 30vh; width: 50vmax; height: 50vmax; animation-duration: 6s; animation-delay: -3.5s; }
-@keyframes smoke-drift {
-  0% { transform: translate(0, 0) scale(1); }
-  50% { transform: translate(8vw, -4vh) scale(1.12); }
-  100% { transform: translate(-6vw, 5vh) scale(0.92); }
-}
+/* Fumaça do narguilé: canvas pequeno (desenhado em main.ts) esticado na tela inteira */
+.smoke { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; transition: opacity .15s linear; }
 
 /* Ícones dos itens (SVG ou emoji) dentro do quadrinho do HUD */
 .item-slot svg { width: 56px; height: 56px; display: block; }

@@ -1098,15 +1098,77 @@ function updateHud(s: Snapshot, mine: KartSnap | undefined, speed: number, lookB
 
 // ------------------------------------------------------------------ fumaça do narguilé
 
+/**
+ * Puffs da cortina de fumaça (os mesmos do CSS antigo): centro em [vw, vmax] e [vh, vmax]
+ * (x = vw% da largura + vmax% da maior dimensão), raio em vmax e o tempo do vaivém (s).
+ * Cada um passeia, crescendo e encolhendo, e volta, deixando só frestas para enxergar.
+ */
+const SMOKE_PUFFS = [
+  { x: [0, 5], y: [0, 10], r: 35, dur: 6, delay: 0 },
+  { x: [20, 35], y: [0, 0], r: 35, dur: 8, delay: -2 },
+  { x: [100, -5], y: [0, 20], r: 35, dur: 7, delay: -4 },
+  { x: [0, 10], y: [100, -5], r: 35, dur: 9, delay: -1 },
+  { x: [25, 35], y: [100, 0], r: 35, dur: 6.5, delay: -3 },
+  { x: [100, -10], y: [100, -10], r: 35, dur: 7.5, delay: -5 },
+  { x: [10, 27.5], y: [5, 27.5], r: 27.5, dur: 5, delay: -2.5 },
+  { x: [95, -25], y: [15, 25], r: 25, dur: 5.5, delay: -1.5 },
+  { x: [30, 22.5], y: [20, 22.5], r: 22.5, dur: 4.5, delay: 0 },
+  { x: [-5, 25], y: [30, 25], r: 25, dur: 6, delay: -3.5 },
+] as const;
+/** Vaivém de cada puff: [deslocamento x (vw), y (vh), escala] no começo, no meio e no fim. */
+const SMOKE_DRIFT = [
+  [0, 0, 1],
+  [8, -4, 1.12],
+  [-6, 5, 0.92],
+] as const;
+/** Largura do canvas da fumaça: a fumaça é borrada, então pouca resolução basta (e sai barato). */
+const SMOKE_W = 240;
+
+/** Desenha a cortina num canvas pequeno, esticado na tela: uma camada só, em vez de 10 gigantes. */
+function drawSmokePuffs(c: HTMLCanvasElement, t: number) {
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  const h = Math.max(1, Math.round((SMOKE_W * H) / W));
+  if (c.width !== SMOKE_W || c.height !== h) {
+    c.width = SMOKE_W;
+    c.height = h;
+  }
+  const g = c.getContext("2d")!;
+  const k = SMOKE_W / W; // px da tela -> px do canvas
+  const vw = W / 100, vh = H / 100, vmax = Math.max(W, H) / 100;
+  g.clearRect(0, 0, c.width, c.height);
+  for (const p of SMOKE_PUFFS) {
+    // Ida e volta suave entre os três pontos do vaivém
+    let u = (((t - p.delay) / p.dur) % 2 + 2) % 2;
+    if (u > 1) u = 2 - u;
+    const [a, b, f] = u < 0.5 ? [SMOKE_DRIFT[0], SMOKE_DRIFT[1], u * 2] : [SMOKE_DRIFT[1], SMOKE_DRIFT[2], u * 2 - 1];
+    const e = f * f * (3 - 2 * f);
+    const dx = (a[0] + (b[0] - a[0]) * e) * vw;
+    const dy = (a[1] + (b[1] - a[1]) * e) * vh;
+    const scale = a[2] + (b[2] - a[2]) * e;
+    const x = (p.x[0] * vw + p.x[1] * vmax + dx) * k;
+    const y = (p.y[0] * vh + p.y[1] * vmax + dy) * k;
+    // Raio do degradê do CSS (até o canto do quadrado do puff)
+    const r = p.r * vmax * Math.SQRT2 * scale * k;
+    const grd = g.createRadialGradient(x, y, 0, x, y, r);
+    grd.addColorStop(0, "rgba(225,225,225,.97)");
+    grd.addColorStop(0.35, "rgba(205,205,205,.9)");
+    grd.addColorStop(0.7, "rgba(190,190,190,0)");
+    g.fillStyle = grd;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+}
+
 /** Cortina de fumaça na minha tela: puffs por cima + neblina cinza fechando a pista. */
 function updateSmokeScreen(remaining: number, dt: number) {
   const target = Math.min(1, remaining / 0.8); // some suave no finalzinho
   smokeLevel += (target - smokeLevel) * Math.min(1, dt * (target > smokeLevel ? 6 : 2));
   if (smokeLevel < 0.002) smokeLevel = 0;
-  const smoke = $("smoke");
+  const smoke = $<HTMLCanvasElement>("smoke");
   smoke.style.opacity = String(smokeLevel * 0.9);
-  // Sem fumaça: some de vez (os 10 puffs animados custam mesmo transparentes)
+  // Sem fumaça: some de vez da página
   smoke.style.display = smokeLevel > 0 ? "" : "none";
+  if (smokeLevel > 0) drawSmokePuffs(smoke, elapsed);
 
   const fog = scene.fog as THREE.Fog | null;
   if (!fog) return;
