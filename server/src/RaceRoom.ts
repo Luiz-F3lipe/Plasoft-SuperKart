@@ -670,6 +670,7 @@ export class RaceRoom extends Room {
       lookBack: k.bot ? false : k.input.lookBack,
       pushX: round(k.phys.pushX),
       pushZ: round(k.phys.pushZ),
+      slip: round(k.phys.slip),
       drive: k.phys.drive,
       smoke: round(k.smoke),
       shield: round(k.shield),

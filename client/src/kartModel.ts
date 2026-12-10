@@ -22,6 +22,8 @@ export interface KartView {
   nameTag: THREE.Sprite;
   /** Animação própria do veículo (água do jet ski, papel higiênico…). */
   animate?: (t: number, speed: number) => void;
+  /** Estado da animação do chassi (giro e aceleração suavizados, para inclinar na curva e no freio). */
+  motion: { heading: number; speed: number; yawRate: number; accel: number; ready: boolean };
 }
 
 const SMOKE_GEO = new THREE.IcosahedronGeometry(1, 1);
@@ -370,5 +372,6 @@ export function buildKart(characterId: string, name: string, bot: boolean): Kart
   nameTag.position.set(0, seat.y + 4.05, 0); // acima da ponta da camisinha (escudo)
   root.add(nameTag);
 
-  return { root, body, wheels, frontWheels, boostFlame, smokeCloud, shield, nameTag, animate };
+  const motion = { heading: 0, speed: 0, yawRate: 0, accel: 0, ready: false };
+  return { root, body, wheels, frontWheels, boostFlame, smokeCloud, shield, nameTag, animate, motion };
 }

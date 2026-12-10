@@ -51,6 +51,8 @@ export interface KartSnap {
   /** Empurrão das batidas (para a predição do próprio kart). */
   pushX: number;
   pushZ: number;
+  /** Deslize lateral na curva (para a predição do próprio kart). */
+  slip: number;
   /** Está acelerando (kart parado sem acelerar fica "plantado"). */
   drive: boolean;
   /** Fumaça do narguilé na cara (s restantes). */

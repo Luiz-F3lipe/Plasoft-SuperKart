@@ -15,6 +15,7 @@ import {
   DEFAULT_DIFFICULTY,
   DEFAULT_RACERS,
   newKartPhysics,
+  kartVelocity,
   DEFAULT_TRACK,
   getTrackDef,
   TRACKS,
@@ -484,6 +485,8 @@ window.addEventListener("keydown", (e) => {
 const kartViews = new Map<string, KartView>();
 const objectViews = new Map<number, THREE.Object3D>();
 let local: KartPhysics | null = null;
+/** Giro atual (rad/s) da predição do meu kart: o snapshot chega atrasado e é avançado com ele. */
+let localYawRate = 0;
 let lastPhase = "";
 let lastSentInput: InputState = { ...EMPTY_INPUT };
 let lastInputSent = 0;
@@ -539,8 +542,12 @@ function onSnapshot(s: Snapshot) {
     return;
   }
   const lead = (rtt / 2 + 1000 / 60) / 1000;
-  const ex = mine.x + (Math.sin(mine.heading) * mine.speed + mine.pushX) * lead;
-  const ez = mine.z + (Math.cos(mine.heading) * mine.speed + mine.pushZ) * lead;
+  const [mvx, mvz] = kartVelocity(mine);
+  const ex = mine.x + mvx * lead;
+  const ez = mine.z + mvz * lead;
+  // Na curva o heading do servidor está atrasado: avança com o giro atual, senão a correção
+  // "puxa o volante de volta" a cada snapshot e a curva fica travando.
+  const eh = mine.heading + localYawRate * lead;
   const err = Math.hypot(local.x - ex, local.z - ez);
   // Encostado em outro kart, a predição bate no kart que aparece na tela (um pouco atrasado):
   // quem manda é o servidor, então corrige mais forte para não acumular diferença e "pular".
@@ -549,14 +556,16 @@ function onSnapshot(s: Snapshot) {
   if (err > 6) {
     local.x = ex;
     local.z = ez;
-    local.heading = mine.heading;
+    local.heading = eh;
     local.speed = mine.speed;
+    local.slip = mine.slip;
     local.trackIndex = nearestIndex(track, ex, ez);
   } else {
     local.x += (ex - local.x) * blend;
     local.z += (ez - local.z) * blend;
-    local.heading += wrapAngle(mine.heading - local.heading) * blend;
+    local.heading += wrapAngle(eh - local.heading) * blend;
     local.speed += (mine.speed - local.speed) * (touching ? 0.3 : 0.1);
+    local.slip += (mine.slip - local.slip) * (touching ? 0.3 : 0.1);
     if (touching) {
       local.pushX += (mine.pushX - local.pushX) * 0.3;
       local.pushZ += (mine.pushZ - local.pushZ) * 0.3;
@@ -598,6 +607,7 @@ function predictContacts(me: KartPhysics, s: Snapshot, now: number) {
       offroad: false,
       pushX: k.pushX,
       pushZ: k.pushZ,
+      slip: k.slip,
       drive: k.drive,
     };
     if (resolveKartContact(me, other, false)) lastContactAt = now;
@@ -1030,6 +1040,12 @@ function updateSmokeScreen(remaining: number, dt: number) {
 
 const camPos = new THREE.Vector3(0, 10, 60);
 const camLook = new THREE.Vector3();
+let camYaw = 0;
+let camTarget: KartView | undefined;
+
+function clampAbs(v: number, lim: number) {
+  return v > lim ? lim : v < -lim ? -lim : v;
+}
 let lastFrame = performance.now();
 let elapsed = 0;
 
@@ -1062,7 +1078,10 @@ function frame() {
     // Predição do meu kart
     if (local && mine && s.phase === "racing" && !mine.finished) {
       const boostBefore = local.boost;
+      const headingBefore = local.heading;
       stepKart(local, input, dt, track);
+      if (dt > 0 && local.spin <= 0) localYawRate = wrapAngle(local.heading - headingBefore) / dt;
+      else localYawRate = 0;
       if (local.boost > boostBefore + 0.1) playSfx("coffee"); // passou numa placa de turbo
       predictContacts(local, s, now);
     }
@@ -1087,6 +1106,20 @@ function frame() {
       view.root.position.set(x, 0, z);
       view.root.rotation.y = heading;
       view.body.rotation.y = spin > 0 ? spin * 14 : 0;
+      // Chassi: inclina para fora na curva e "senta"/"mergulha" ao acelerar e frear
+      const m = view.motion;
+      if (!m.ready) Object.assign(m, { heading, speed, yawRate: 0, accel: 0, ready: true });
+      if (dt > 0) {
+        const yr = spin > 0 ? 0 : clampAbs(wrapAngle(heading - m.heading) / dt, 4);
+        m.yawRate += (yr - m.yawRate) * (1 - Math.exp(-10 * dt));
+        m.accel += (clampAbs((speed - m.speed) / dt, 50) - m.accel) * (1 - Math.exp(-6 * dt));
+      }
+      m.heading = heading;
+      m.speed = speed;
+      view.body.rotation.z = clampAbs(m.yawRate * speed * 0.0016, 0.1);
+      view.body.rotation.x = clampAbs(-m.accel * 0.0013, 0.06);
+      // Karts dos outros: o volante acompanha o giro que eles estão fazendo
+      if (!isMe) steer = clampAbs((m.yawRate / 2) * Math.sign(speed || 1), 1);
       view.body.position.y = Math.sin(elapsed * 30) * 0.02 * Math.min(1, Math.abs(speed) / 10);
       for (const w of view.wheels) w.rotation.x += (speed * dt) / 0.42;
       view.animate?.(elapsed, speed);
@@ -1105,10 +1138,16 @@ function frame() {
     const target = mine ? kartViews.get(myId) : kartViews.get([...s.karts].sort((a, b) => a.place - b.place)[0]?.id ?? "");
     if (target) {
       const h = target.root.rotation.y;
-      const fx = Math.sin(h);
-      const fz = Math.cos(h);
       const p = target.root.position;
       const back = input.lookBack && !!mine;
+      const snap = back !== (camera.userData.back ?? false);
+      // Câmera vem um pouco atrás do giro do kart: a curva aparece no kart virando na tela,
+      // em vez do mundo inteiro girar duro junto com o volante.
+      if (snap || back || camTarget !== target) camYaw = h;
+      else camYaw += wrapAngle(h - camYaw) * (1 - Math.exp(-5 * dt));
+      camTarget = target;
+      const fx = Math.sin(back ? h : camYaw);
+      const fz = Math.cos(back ? h : camYaw);
       // Olhando para trás: câmera no próprio kart (escondido), como um retrovisor
       target.root.visible = !back;
       const desired = back
@@ -1117,7 +1156,6 @@ function frame() {
       const look = back
         ? new THREE.Vector3(p.x - fx * 12, 1.4, p.z - fz * 12)
         : new THREE.Vector3(p.x + fx * CHASE_CAMERA.lookAhead, CHASE_CAMERA.lookHeight, p.z + fz * CHASE_CAMERA.lookAhead);
-      const snap = back !== (camera.userData.back ?? false);
       camera.userData.back = back;
       camPos.lerp(desired, snap || back ? 1 : 1 - Math.pow(0.0005, dt));
       camLook.lerp(look, snap || back ? 1 : 1 - Math.pow(0.00001, dt));

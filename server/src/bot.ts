@@ -5,7 +5,7 @@
  *   desvia de banana e de kart parado, usa item na hora certa, mesmo ritmo dos jogadores.
  * - Insano: tudo do Difícil, reage mais rápido e corre um pouco mais.
  */
-import { PHYS, pointAt, queryTrack, type Difficulty, type InputState, type ObjectSnap, type Track } from "@plasoft/shared";
+import { PHYS, pointAt, queryTrack, turnRate, type Difficulty, type InputState, type ObjectSnap, type Track } from "@plasoft/shared";
 import type { Kart } from "./RaceRoom.js";
 
 interface DifficultyTuning {
@@ -91,9 +91,12 @@ function racingLineLateral(track: Track, d: number) {
   return Math.max(-lim, Math.min(lim, lat));
 }
 
-/** Velocidade máxima segura numa curvatura (o kart vira no máximo `steerRate` rad/s). */
+/** Velocidade máxima segura numa curvatura (o giro do kart cai em alta: `turnRate`). */
 function cornerSpeed(c: number) {
-  return Math.abs(c) < 1e-4 ? 99 : (PHYS.steerRate * 0.92) / Math.abs(c);
+  if (Math.abs(c) < 1e-4) return 99;
+  let v = (PHYS.steerRate * 0.92) / Math.abs(c);
+  for (let i = 0; i < 3; i++) v = (turnRate(v) * 0.92) / Math.abs(c);
+  return v;
 }
 
 export function botInput(

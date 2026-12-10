@@ -34,6 +34,8 @@ export interface KartPhysics {
   /** Velocidade de empurrão (batidas), separada da velocidade do motor. Some aos poucos. */
   pushX: number;
   pushZ: number;
+  /** Deslize lateral (m/s, para a direita do kart) que o pneu ainda não comeu. */
+  slip: number;
   /** Está acelerando para frente neste passo. Kart parado sem acelerar fica "plantado". */
   drive: boolean;
 }
@@ -41,20 +43,37 @@ export interface KartPhysics {
 export const PHYS = {
   maxSpeed: 30,
   boostSpeed: 45,
-  offroadMaxSpeed: 13,
-  reverseMax: 9,
-  accel: 20,
-  boostAccel: 45,
-  brake: 45,
-  coastDrag: 7,
-  offroadDrag: 30,
-  steerRate: 2.3,
+  /** Fora do asfalto a máxima cai para esta fração (e o kart perde um pouco a mais por arrasto). */
+  offroadTopFactor: 0.55,
+  /** Arrasto proporcional na grama (1/s): mesmo acelerando, segura o kart. */
+  offroadDrag: 0.3,
+  /** Quão rápido (m/s²) o kart perde o excesso de velocidade (fim do turbo, entrada na grama). */
+  overspeedDecel: 10,
+  offroadOverspeedDecel: 22,
+  reverseMax: 8,
+  reverseAccel: 14,
+  /**
+   * Aceleração exponencial: cada segundo fecha boa parte da diferença até a máxima
+   * (forte saindo do lugar, lenta chegando no limite). Limitada a `maxAccel`.
+   */
+  accelTau: 0.85,
+  maxAccel: 34,
+  /** No turbo o kart chega na máxima bem mais rápido. */
+  boostTauFactor: 0.3,
+  brake: 42,
+  coastDrag: 5,
+  /** Giro máximo (rad/s) em baixa velocidade. */
+  steerRate: 2.15,
   /** Velocidade a partir da qual a direção responde 100%. */
-  steerFullSpeed: 9,
-  /** Fazer curva custa velocidade: a máxima cai esta fração enquanto vira (fora do turbo). */
-  turnSlowdown: 0.13,
-  /** Quão rápido (m/s²) o kart perde o excesso de velocidade na curva. */
-  turnDrag: 11,
+  steerFullSpeed: 7,
+  /** Direção mais dura em alta: perto da máxima o giro cai esta fração (a partir de `steerLossFrom`). */
+  steerTopLoss: 0.22,
+  steerLossFrom: 12,
+  /**
+   * Aderência lateral dos pneus (1/s). O kart gira, mas a velocidade fica um pouco para trás
+   * e escorrega de lado; o pneu come esse deslize. É isso que faz a curva custar velocidade.
+   */
+  grip: 14,
   /** Turbo dado por uma placa de turbo na pista (s). */
   padBoost: 1.0,
   wallBounce: 0.45,
@@ -85,8 +104,25 @@ export const PHYS = {
   maxSeparation: 0.35,
 };
 
+/** Giro (rad/s) do kart nesta velocidade: sobe até `steerFullSpeed` e fica mais duro perto da máxima. */
+export function turnRate(speed: number, top = PHYS.maxSpeed): number {
+  const v = Math.abs(speed);
+  const low = Math.min(1, v / PHYS.steerFullSpeed);
+  const loss = PHYS.steerTopLoss * clamp01((v - PHYS.steerLossFrom) / Math.max(1, top - PHYS.steerLossFrom));
+  return PHYS.steerRate * low * (1 - loss);
+}
+
+function clamp01(x: number) {
+  return x < 0 ? 0 : x > 1 ? 1 : x;
+}
+
+function approach(v: number, target: number, step: number) {
+  return v < target ? Math.min(target, v + step) : Math.max(target, v - step);
+}
+
 export function stepKart(k: KartPhysics, input: InputState, dt: number, track: Track, speedFactor = 1): void {
   const spinning = k.spin > 0;
+  const prevHeading = k.heading;
   if (k.spin > 0) k.spin = Math.max(0, k.spin - dt);
   if (k.boost > 0) k.boost = Math.max(0, k.boost - dt);
 
@@ -96,40 +132,47 @@ export function stepKart(k: KartPhysics, input: InputState, dt: number, track: T
   const steer = spinning ? 0 : (input.left ? 1 : 0) - (input.right ? 1 : 0);
 
   const boosting = k.boost > 0;
-  const turning = steer !== 0 && k.speed > PHYS.steerFullSpeed;
-  let max = (boosting ? PHYS.boostSpeed : PHYS.maxSpeed) * speedFactor;
-  if (k.offroad && !boosting) max = PHYS.offroadMaxSpeed;
-  // Na curva o excesso some devagar (só o que a curva tirou; o fim do turbo some no ritmo normal)
-  const turnLoss = turning && !boosting && !k.offroad && k.speed <= max;
-  if (turnLoss) max *= 1 - PHYS.turnSlowdown;
+  const top = (boosting ? PHYS.boostSpeed : PHYS.maxSpeed) * speedFactor;
+  const max = k.offroad && !boosting ? top * PHYS.offroadTopFactor : top;
+
+  // Direção: proporcional à velocidade, mais dura em alta; invertida na ré, como num carro de verdade
+  if (spinning) k.heading += 10 * dt;
+  else k.heading += steer * turnRate(k.speed, PHYS.maxSpeed * speedFactor) * Math.sign(k.speed) * dt;
+
+  // O kart girou mas a velocidade ainda não: reprojeta na nova direção (parte vira deslize lateral)
+  const vx = Math.sin(prevHeading) * k.speed + Math.cos(prevHeading) * k.slip;
+  const vz = Math.cos(prevHeading) * k.speed - Math.sin(prevHeading) * k.slip;
+  const fx = Math.sin(k.heading);
+  const fz = Math.cos(k.heading);
+  k.speed = vx * fx + vz * fz;
+  k.slip = vx * fz - vz * fx;
+  k.slip *= Math.exp(-PHYS.grip * dt);
 
   // Aceleração / freio / ré
-  if (boosting) {
-    // Turbo acelera só até a velocidade máxima do turbo (antes passava do limite)
-    if (k.speed < max) k.speed = Math.min(max, k.speed + PHYS.boostAccel * dt);
-  } else if (up) {
-    k.speed += (k.speed < 0 ? PHYS.brake : PHYS.accel) * dt;
+  if (spinning) {
+    k.speed *= Math.pow(0.15, dt);
   } else if (down) {
-    k.speed -= (k.speed > 0 ? PHYS.brake : PHYS.accel * 0.6) * dt;
+    k.speed = k.speed > 0.5 ? Math.max(0, k.speed - PHYS.brake * dt) : approach(k.speed, -PHYS.reverseMax, PHYS.reverseAccel * dt);
+  } else if (up || boosting) {
+    if (k.speed < max) {
+      const tau = PHYS.accelTau * (boosting ? PHYS.boostTauFactor : 1);
+      let a = Math.min((max - k.speed) / tau, PHYS.maxAccel);
+      if (k.speed < 0) a = Math.max(a, PHYS.brake * 0.7);
+      k.speed = Math.min(max, k.speed + a * dt);
+    } else {
+      // O excesso some aos poucos (fim do turbo suave; entrar na grama freia forte)
+      const decel = k.offroad && !boosting ? PHYS.offroadOverspeedDecel : PHYS.overspeedDecel;
+      k.speed = approach(k.speed, max, decel * dt);
+    }
   } else {
-    const drag = PHYS.coastDrag * dt;
-    k.speed = Math.abs(k.speed) <= drag ? 0 : k.speed - Math.sign(k.speed) * drag;
+    k.speed = approach(k.speed, 0, PHYS.coastDrag * (k.offroad ? 2 : 1) * dt);
   }
-  if (spinning) k.speed *= Math.pow(0.15, dt);
+  if (k.offroad && !boosting) k.speed *= Math.exp(-PHYS.offroadDrag * dt);
 
-  // Limites de velocidade (o excesso some aos poucos, para o turbo acabar suave)
-  const excessDrag = turnLoss ? PHYS.turnDrag : PHYS.offroadDrag;
-  if (k.speed > max) k.speed = Math.max(max, k.speed - excessDrag * dt);
-  if (k.speed < -PHYS.reverseMax) k.speed = -PHYS.reverseMax;
-
-  // Direção: proporcional à velocidade; invertida na ré, como num carro de verdade
-  const steerFactor = Math.min(1, Math.abs(k.speed) / PHYS.steerFullSpeed) * Math.sign(k.speed);
-  k.heading += steer * PHYS.steerRate * steerFactor * dt;
-  if (spinning) k.heading += 10 * dt;
-
-  // Movimento (motor + empurrão das batidas)
-  k.x += (Math.sin(k.heading) * k.speed + k.pushX) * dt;
-  k.z += (Math.cos(k.heading) * k.speed + k.pushZ) * dt;
+  // Movimento (motor + deslize lateral + empurrão das batidas)
+  const [mx, mz] = kartVelocity(k);
+  k.x += mx * dt;
+  k.z += mz * dt;
   const grip = Math.exp(-PHYS.pushGrip * dt);
   k.pushX *= grip;
   k.pushZ *= grip;
@@ -158,6 +201,9 @@ export function stepKart(k: KartPhysics, input: InputState, dt: number, track: T
       k.pushX -= rx * s * pn * 1.3;
       k.pushZ -= rz * s * pn * 1.3;
     }
+    // Deslize lateral contra o muro morre no muro
+    const sn = (fz * rx - fx * rz) * s * k.slip;
+    if (sn > 0) k.slip = 0;
     // Raspa no muro: perde velocidade conforme o ângulo da batida e é alinhado com o muro
     const along = Math.atan2(t.x, t.z) + (Math.cos(k.heading - Math.atan2(t.x, t.z)) < 0 ? Math.PI : 0);
     let diff = along - k.heading;
@@ -170,7 +216,7 @@ export function stepKart(k: KartPhysics, input: InputState, dt: number, track: T
 }
 
 export function newKartPhysics(x: number, z: number, heading: number, trackIndex: number): KartPhysics {
-  return { x, z, heading, speed: 0, trackIndex, spin: 0, boost: 0, offroad: false, pushX: 0, pushZ: 0, drive: false };
+  return { x, z, heading, speed: 0, trackIndex, spin: 0, boost: 0, offroad: false, pushX: 0, pushZ: 0, slip: 0, drive: false };
 }
 
 // ------------------------------------------------------------------ acerto de itens
@@ -287,12 +333,20 @@ function boxContact(a: KartPhysics, b: KartPhysics) {
   return { nx, nz, pen: best };
 }
 
+/** Velocidade real do kart no mundo (motor + deslize lateral + empurrão). */
+export function kartVelocity(k: Pick<KartPhysics, "heading" | "speed" | "slip" | "pushX" | "pushZ">): [number, number] {
+  const fx = Math.sin(k.heading);
+  const fz = Math.cos(k.heading);
+  return [fx * k.speed + fz * k.slip + k.pushX, fz * k.speed - fx * k.slip + k.pushZ];
+}
+
 function setVelocity(k: KartPhysics, vx: number, vz: number) {
   const fx = Math.sin(k.heading);
   const fz = Math.cos(k.heading);
   // Parte na direção do kart vira velocidade do motor; o resto vira empurrão lateral
   const s = vx * fx + vz * fz;
   k.speed = s;
+  k.slip = 0;
   k.pushX = vx - fx * s;
   k.pushZ = vz - fz * s;
   const m = Math.hypot(k.pushX, k.pushZ);
@@ -337,10 +391,8 @@ export function resolveKartContact(a: KartPhysics, b: KartPhysics, moveB = true)
   }
 
   // 2) Impulso
-  let vax = Math.sin(a.heading) * a.speed + a.pushX;
-  let vaz = Math.cos(a.heading) * a.speed + a.pushZ;
-  let vbx = Math.sin(b.heading) * b.speed + b.pushX;
-  let vbz = Math.cos(b.heading) * b.speed + b.pushZ;
+  let [vax, vaz] = kartVelocity(a);
+  let [vbx, vbz] = kartVelocity(b);
   const vn = (vbx - vax) * nx + (vbz - vaz) * nz;
   if (vn >= 0) return { impact: 0, shove: false }; // já estão se afastando
 
