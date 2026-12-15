@@ -61,16 +61,25 @@ export const ITEM_TUNING = {
   shieldTime: 12,
 };
 
+/** Personagem com "sorte de quem está atrás" turbinada: sente a distância do líder antes e mais forte. */
+export const CATCHUP_FAVORED = "luiz-felipe";
+
 /**
  * Sorteia um item. Quem está mais atrás tem mais chance de turbo, cartão e narguilé.
  * O líder nunca recebe narguilé nem cartão (não tem ninguém na frente dele).
+ * `gapLaps`: quanto o líder está à frente, em voltas (0.5 = meia volta). Quando o líder
+ * dispara, quem ficou para trás ganha bem mais café e cartão do Trello — e o personagem
+ * CATCHUP_FAVORED (`favored`) começa a ganhar antes e ganha o dobro.
  */
-export function rollItem(position: number, racers: number): ItemType {
+export function rollItem(position: number, racers: number, gapLaps = 0, favored = false): ItemType {
   const behind = racers <= 1 ? 0 : (position - 1) / (racers - 1); // 0 = líder, 1 = último
+  // 0 = perto do líder, 1 = muito longe (normal: de 15% a 50% de volta; favorecido: de 8% a 33%)
+  const [from, span, mult] = favored ? [0.08, 0.25, 2] : [0.15, 0.35, 1];
+  const far = position > 1 ? Math.min(1, Math.max(0, (gapLaps - from) / span)) * mult : 0;
   const table: [ItemType, number][] = [
-    ["cafe", 0.15 + 0.45 * behind],
+    ["cafe", 0.15 + 0.45 * behind + 0.6 * far],
     ["narguile", position > 1 ? 0.02 + 0.06 * behind : 0],
-    ["trello", position > 1 ? 0.06 + 0.14 * behind : 0],
+    ["trello", position > 1 ? 0.06 + 0.14 * behind + 0.35 * far : 0],
     ["bola", 0.33],
     ["banana", Math.max(0.03, 0.52 - 0.5 * behind)],
     ["camisinha", 0.12],

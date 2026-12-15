@@ -26,6 +26,7 @@ import {
   queryTrack,
   RESULTS_SECONDS,
   rollItem,
+  CATCHUP_FAVORED,
   SIM_RATE,
   SNAPSHOT_RATE,
   stepKart,
@@ -518,7 +519,14 @@ export class RaceRoom extends Room {
         kart.rolling -= dt;
         if (kart.rolling <= 0) {
           kart.rolling = 0;
-          kart.item = rollItem(kart.place || this.karts.length, this.karts.length);
+          const leader = Math.max(...this.karts.map((k) => this.progress(k)));
+          const gapLaps = (leader - this.progress(kart)) / this.track.length;
+          kart.item = rollItem(
+            kart.place || this.karts.length,
+            this.karts.length,
+            gapLaps,
+            kart.character === CATCHUP_FAVORED,
+          );
         }
       }
     }
