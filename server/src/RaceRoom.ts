@@ -35,6 +35,7 @@ import {
   type InputState,
   type ItemType,
   type JoinOptions,
+  type WorldObjectType,
   type KartPhysics,
   type KartSnap,
   type Pose,
@@ -84,7 +85,7 @@ export interface Kart {
 
 interface WorldObject {
   id: number;
-  type: "bola" | "banana" | "trello";
+  type: WorldObjectType;
   x: number;
   z: number;
   vx: number;
@@ -94,8 +95,10 @@ interface WorldObject {
   /** Tempo em que o dono ainda não pode ser atingido pelo próprio item. */
   ownerGrace: number;
   trackIndex: number;
-  /** Cartão do Trello: id do kart perseguido. */
+  /** Cartão do Trello / consolo: id do kart perseguido. */
   targetId?: string;
+  /** Consolo: karts que ele já atropelou no caminho (cada um leva uma vez só). */
+  runOver?: Set<string>;
   /** Posição no começo do passo (para o acerto contínuo). */
   px: number;
   pz: number;
@@ -296,23 +299,26 @@ export class RaceRoom extends Room {
     } else if (item === "cafe") {
       k.boost = ITEM_TUNING.boostTime;
       k.speed = Math.max(k.speed, PHYS.maxSpeed);
-    } else if (item === "trello") {
-      const target = this.nearestAhead(kart);
-      const v = ITEM_TUNING.trelloSpeed;
+    } else if (item === "trello" || item === "consolo") {
+      const consolo = item === "consolo";
+      const target = consolo ? this.leaderFor(kart) : this.nearestAhead(kart);
+      const v = consolo ? ITEM_TUNING.consoloSpeed : ITEM_TUNING.trelloSpeed;
       this.objects.push({
         id: this.nextObjectId++,
-        type: "trello",
+        type: item,
         x: k.x + fx * ITEM_TUNING.spawnOffset,
         z: k.z + fz * ITEM_TUNING.spawnOffset,
         px: k.x + fx * ITEM_TUNING.spawnOffset,
         pz: k.z + fz * ITEM_TUNING.spawnOffset,
         vx: fx * v,
         vz: fz * v,
-        life: ITEM_TUNING.trelloLifetime,
+        // O consolo não expira: segue até pegar o líder
+        life: consolo ? Infinity : ITEM_TUNING.trelloLifetime,
         ownerId: kart.id,
         ownerGrace: 0.6,
         trackIndex: k.trackIndex,
         targetId: target?.id,
+        runOver: consolo ? new Set() : undefined,
       });
       this.emit({ type: "use", kartId: kart.id, item, targetId: target?.id });
       return;
@@ -368,8 +374,14 @@ export class RaceRoom extends Room {
       o.pz = o.z;
       o.life -= dt;
       o.ownerGrace -= dt;
-      if (o.type === "trello") {
-        this.steerTrello(o, dt);
+      if (o.type === "consolo") {
+        // Se o alvo cruzou a chegada (ou saiu), vai atrás de quem estiver em primeiro agora
+        const t = o.targetId ? this.kartOf(o.targetId) : undefined;
+        if (!t || t.finished) o.targetId = this.leaderFor(this.kartOf(o.ownerId))?.id;
+        if (!o.targetId) o.life = 0; // ninguém mais correndo
+        else this.steerHoming(o, dt, ITEM_TUNING.consoloSpeed);
+      } else if (o.type === "trello") {
+        this.steerHoming(o, dt, ITEM_TUNING.trelloSpeed);
       } else if (o.type === "bola") {
         o.x += o.vx * dt;
         o.z += o.vz * dt;
@@ -406,11 +418,14 @@ export class RaceRoom extends Room {
       // Colisão com karts
       for (const kart of this.karts) {
         if (o.life <= 0) break;
-        if (kart.id === o.ownerId && o.ownerGrace > 0) continue;
+        if (kart.id === o.ownerId && (o.ownerGrace > 0 || o.type === "consolo")) continue;
+        if (o.runOver?.has(kart.id)) continue;
         if (Math.abs(kart.phys.y - this.track.heights[o.trackIndex]) > LEVEL_GAP) continue; // outro andar
         // Acerto contínuo contra a caixa do kart (não deixa item "atravessar")
         if (itemHitsKart(kart.prev, kart.phys, o.px, o.pz, o.x, o.z, ITEM_TUNING.objectRadius[o.type])) {
-          o.life = 0;
+          // O consolo atropela quem está no caminho e segue; só some quando pega o alvo
+          if (o.runOver && kart.id !== o.targetId) o.runOver.add(kart.id);
+          else o.life = 0;
           // A camisinha segura o item (e estoura)
           if (kart.shield > 0) {
             kart.shield = 0;
@@ -443,11 +458,26 @@ export class RaceRoom extends Room {
     return best;
   }
 
+  /** Quem está em primeiro (entre os que ainda correm), sem contar `owner`. */
+  private leaderFor(owner: Kart | undefined): Kart | undefined {
+    let best: Kart | undefined;
+    let bestP = -Infinity;
+    for (const o of this.karts) {
+      if (o === owner || o.finished) continue;
+      const p = this.progress(o);
+      if (p > bestP) {
+        bestP = p;
+        best = o;
+      }
+    }
+    return best;
+  }
+
   /**
-   * Cartão do Trello teleguiado: longe do alvo, segue a pista (mira um ponto à frente
+   * Item teleguiado (cartão do Trello, consolo): longe do alvo, segue a pista (mira um ponto à frente
    * na faixa do alvo, sem cortar pela grama); perto, trava e vai direto nele.
    */
-  private steerTrello(o: WorldObject, dt: number) {
+  private steerHoming(o: WorldObject, dt: number, speed: number) {
     let target = o.targetId ? this.kartOf(o.targetId) : undefined;
     if (target?.finished) target = undefined;
     const q = queryTrack(this.track, o.x, o.z, o.trackIndex);
@@ -473,7 +503,6 @@ export class RaceRoom extends Room {
     }
 
     // Gira a velocidade na direção do alvo, com limite de curva (movimento suave)
-    const speed = ITEM_TUNING.trelloSpeed;
     const cur = Math.atan2(o.vx, o.vz);
     let diff = Math.atan2(aimX - o.x, aimZ - o.z) - cur;
     while (diff > Math.PI) diff -= Math.PI * 2;

@@ -1,6 +1,6 @@
 /** Mensagens trocadas entre cliente e servidor (JSON simples via Colyseus). */
 import type { InputState } from "./physics.js";
-import type { ItemType } from "./items.js";
+import type { ItemType, WorldObjectType } from "./items.js";
 import type { Difficulty } from "./constants.js";
 
 export type Phase = "lobby" | "countdown" | "racing" | "results";
@@ -67,12 +67,12 @@ export interface KartSnap {
 
 export interface ObjectSnap {
   id: number;
-  type: "bola" | "banana" | "trello";
+  type: WorldObjectType;
   x: number;
   /** Altura do asfalto embaixo do item (ponte). */
   y: number;
   z: number;
-  /** Cartão do Trello: em quem ele está mirando. */
+  /** Cartão do Trello / consolo: em quem ele está mirando. */
   target?: string;
 }
 
@@ -113,6 +113,6 @@ export interface GameEvent {
   byId?: string;
   /** "use" do narguilé: quantos foram atingidos. "bump": força da batida. */
   count?: number;
-  /** "use" do cartão do Trello: o alvo. */
+  /** "use" do cartão do Trello / consolo: o alvo. */
   targetId?: string;
 }

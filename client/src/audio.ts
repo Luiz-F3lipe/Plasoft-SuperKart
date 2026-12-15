@@ -19,6 +19,8 @@ export type Sfx =
   | "block"
   | "hit"
   | "hitTask"
+  | "consolo"
+  | "hitConsolo"
   | "bump"
   | "cough"
   | "countdown"
@@ -253,6 +255,18 @@ const RECIPES: Record<Sfx, (o: Out, strength: number) => void> = {
     // "Ding" de notificação: task atribuída
     tone(o, 1318, 0.18, { type: "sine", vol: 0.28, at: 0.05 });
     tone(o, 1976, 0.35, { type: "sine", vol: 0.24, at: 0.16 });
+  },
+  consolo: (o) => {
+    // Borracha esticando e soltando: "boiiing" subindo, com tremido
+    noise(o, 0.25, { freq: 2500, to: 800, q: 2, vol: 0.25, attack: 0.02 });
+    tone(o, 140, 0.7, { type: "triangle", to: 620, vol: 0.3, at: 0.05, vibrato: 45 });
+  },
+  hitConsolo: (o) => {
+    tone(o, 120, 0.25, { to: 45, vol: 0.55 });
+    // "Flop" de borracha na cara + "boing" descendo
+    noise(o, 0.1, { type: "lowpass", freq: 900, vol: 0.45 });
+    tone(o, 520, 0.6, { type: "sine", to: 110, vol: 0.35, at: 0.06, vibrato: 50 });
+    tone(o, 700, 0.8, { type: "triangle", to: 160, vol: 0.15, at: 0.12, vibrato: 60 });
   },
   shield: (o) => {
     // Rasga o envelope e estica a borracha

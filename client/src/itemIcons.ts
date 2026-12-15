@@ -1,5 +1,5 @@
 /**
- * Ícones dos itens no HUD. Os que não têm emoji bom (narguilé, cartão de task)
+ * Ícones dos itens no HUD. Os que não têm emoji bom (narguilé, cartão de task, consolo)
  * são desenhados em SVG aqui mesmo.
  */
 import { ITEMS, type ItemType } from "@plasoft/shared";
@@ -71,10 +71,28 @@ const CAMISINHA_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true">
   <path d="M14 16l8 0" stroke="#fff" stroke-width="2.5" stroke-linecap="round" opacity=".7"/>
 </svg>`;
 
+/** Consolo: pinto de borracha rosa, inclinado, com brilho. */
+const CONSOLO_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true">
+  <defs>
+    <linearGradient id="co-rub" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff8fc6"/><stop offset=".5" stop-color="#e0408f"/><stop offset="1" stop-color="#a81f62"/>
+    </linearGradient>
+  </defs>
+  <g transform="rotate(-40 32 32)" stroke="#7d1448" stroke-width="1.4">
+    <circle cx="25" cy="52" r="8" fill="url(#co-rub)"/>
+    <circle cx="39" cy="52" r="8" fill="url(#co-rub)"/>
+    <rect x="24" y="14" width="16" height="38" rx="8" fill="url(#co-rub)"/>
+    <ellipse cx="32" cy="14" rx="10" ry="8" fill="url(#co-rub)"/>
+    <path d="M23 18.5c3 2 15 2 18 0" fill="none"/>
+  </g>
+  <path d="M27 20c-2 4-3 9-3 14" transform="rotate(-40 32 32)" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" opacity=".6"/>
+</svg>`;
+
 const SVGS: Partial<Record<ItemType, string>> = {
   narguile: NARGUILE_SVG,
   trello: TASK_SVG,
   camisinha: CAMISINHA_SVG,
+  consolo: CONSOLO_SVG,
 };
 
 /** HTML do ícone do item (SVG desenhado ou emoji). */

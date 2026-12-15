@@ -7,6 +7,7 @@ import {
   ITEM_TUNING,
   ITEMS,
   type ItemType,
+  type WorldObjectType,
   MAX_RACERS,
   LAPS,
   MIN_LAPS,
@@ -211,7 +212,7 @@ fpsToggle.onchange = () => {
 $("fps").classList.toggle("hidden", !fpsToggle.checked);
 
 /** Som de cada item quando é usado. */
-const USE_SFX: Record<ItemType, Sfx> = { bola: "throw", banana: "banana", cafe: "coffee", narguile: "narguile", trello: "trello", camisinha: "shield" };
+const USE_SFX: Record<ItemType, Sfx> = { bola: "throw", banana: "banana", cafe: "coffee", narguile: "narguile", trello: "trello", camisinha: "shield", consolo: "consolo" };
 
 /** Sons dos eventos de TODOS os karts (os dos outros saem posicionados). */
 function eventSound(e: GameEvent) {
@@ -227,7 +228,7 @@ function eventSound(e: GameEvent) {
       playSfx("pickup", { pos, volume: isMe ? 1 : 0.5 });
       break;
     case "hit":
-      playSfx(e.item === "trello" ? "hitTask" : "hit", { pos });
+      playSfx(e.item === "trello" ? "hitTask" : e.item === "consolo" ? "hitConsolo" : "hit", { pos });
       break;
     case "block":
       playSfx("block", { pos });
@@ -745,9 +746,11 @@ function logEvent(e: GameEvent) {
       else logLine(mine, "📄 ", by(), " acertou bola de papel em ", victim());
     } else if (e.item === "trello") {
       logLine(mine, "📋 ", by(), " passou uma task para ", victim());
+    } else if (e.item === "consolo") {
+      logLine(mine, "🍆 O consolo de ", by(), " atropelou ", victim());
     }
   } else if (e.type === "block") {
-    const what = e.item === "banana" ? "a banana" : e.item === "trello" ? "a task" : "a bola";
+    const what = e.item === "banana" ? "a banana" : e.item === "trello" ? "a task" : e.item === "consolo" ? "o consolo" : "a bola";
     logLine(mine, "🎈 A camisinha de ", victim(), ` segurou ${what} de `, by());
   } else if (e.type === "use" && e.item === "narguile" && e.count) {
     logLine(mine, "💨 ", logName(e.kartId), ` jogou fumaça em ${e.count} piloto${e.count > 1 ? "s" : ""}`);
@@ -766,10 +769,17 @@ function onEvent(e: GameEvent) {
   const mine = myKart(s);
   if (e.type === "block") banner("🎈 A camisinha segurou! Estourou, mas te salvou", 1300);
   if (e.type === "use" && e.item === "camisinha") banner("🎈 Protegido! Vestiu a camisinha", 1300);
-  if (e.type === "hit") banner(e.item === "trello" ? "📋 Recebeu uma task! 💥" : "Ai! 💥", 1000);
+  if (e.type === "hit" && e.item === "consolo") {
+    const by = s?.karts.find((k) => k.id === e.byId);
+    banner(`🍆 ${by?.name ?? "Alguém"} te comeu gostoso! 💥`, 1600);
+  } else if (e.type === "hit") banner(e.item === "trello" ? "📋 Recebeu uma task! 💥" : "Ai! 💥", 1000);
   if (e.type === "use" && e.item === "trello") {
     const t = s?.karts.find((k) => k.id === e.targetId);
     banner(t ? `📋 Task atribuída para ${t.name}!` : "📋 Task sem responsável…", 1400);
+  }
+  if (e.type === "use" && e.item === "consolo") {
+    const t = s?.karts.find((k) => k.id === e.targetId);
+    banner(t ? `🍆 Consolo a caminho de ${t.name}!` : "🍆 Consolo solto na pista…", 1400);
   }
   if (e.type === "bump") {
     shake = Math.min(1, Math.max(shake, (e.count ?? 10) / 25));
@@ -874,7 +884,33 @@ function getTaskTexture() {
   return taskTexture;
 }
 
-function objectMesh(type: "bola" | "banana" | "trello") {
+function objectMesh(type: WorldObjectType) {
+  if (type === "consolo") {
+    // Pinto de borracha deitado, apontando para +z (o syncObjects gira na direção do movimento)
+    const g = new THREE.Group();
+    const body = new THREE.Group();
+    body.name = "body";
+    const rubber = new THREE.MeshStandardMaterial({ color: "#e0408f", roughness: 0.35, emissive: "#e0408f", emissiveIntensity: 0.2 });
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.32, 1.6, 10), rubber);
+    shaft.rotation.x = Math.PI / 2;
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.38, 10, 8), rubber);
+    tip.scale.set(1, 1, 1.25);
+    tip.position.z = 0.85;
+    body.add(shaft, tip);
+    for (const side of [-1, 1]) {
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 8), rubber);
+      ball.position.set(side * 0.3, -0.1, -0.8);
+      body.add(ball);
+    }
+    for (const m of body.children) m.castShadow = true;
+    g.add(body);
+    // Rastro brilhante para dar para ver ele vindo de longe
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 8), new THREE.MeshBasicMaterial({ color: "#ff8fc6", transparent: true, opacity: 0.45 }));
+    glow.scale.set(1.8, 0.4, 1.8);
+    glow.position.y = -0.9;
+    g.add(glow);
+    return g;
+  }
   if (type === "trello") {
     const g = new THREE.Group();
     const card = new THREE.Mesh(
@@ -950,10 +986,20 @@ function syncObjects(s: Snapshot, time: number) {
     }
     // Mesmo tempo de desenho dos karts: o item encosta no kart na tela quando acerta de verdade
     const p = interpolatedObject(o.id, renderT) ?? o;
+    if (o.type === "consolo") {
+      // Aponta para onde está indo e balança (borracha)
+      const dx = p.x - m.position.x;
+      const dz = p.z - m.position.z;
+      if (dx * dx + dz * dz > 1e-4) m.rotation.y = Math.atan2(dx, dz);
+      const body = m.getObjectByName("body");
+      if (body) body.rotation.y = Math.sin(time * 14 + o.id) * 0.25;
+    }
     m.position.x = p.x;
     m.position.z = p.z;
     m.position.y = p.y;
-    if (o.type === "trello") {
+    if (o.type === "consolo") {
+      m.position.y = p.y + 1.1 + Math.abs(Math.sin(time * 8 + o.id)) * 0.3;
+    } else if (o.type === "trello") {
       m.position.y = p.y + 1.4 + Math.sin(time * 6 + o.id) * 0.15;
       const card = m.getObjectByName("card");
       if (card) card.rotation.y = time * 9;
@@ -1069,9 +1115,11 @@ function updateHud(s: Snapshot, mine: KartSnap | undefined, speed: number, lookB
     slot.dataset.icon = icon;
     slot.innerHTML = icon;
   }
-  // Alerta: tem um cartão de task me perseguindo
-  const chased = !!mine && s.objects.some((o) => o.type === "trello" && o.target === mine.id);
+  // Alerta: tem um cartão de task (ou um consolo) me perseguindo
+  const chaser = mine ? s.objects.find((o) => (o.type === "trello" || o.type === "consolo") && o.target === mine.id) : undefined;
+  const chased = !!chaser;
   $("hud-warning").classList.toggle("hidden", !chased);
+  if (chaser) setText("hud-warning", chaser.type === "consolo" ? "🍆 TEM UMA PIKA TE CAÇANDO!" : "📋 TEM UMA TASK VINDO PRA VOCÊ!");
   if (chased && now - lastWarningBeep > 380) {
     lastWarningBeep = now;
     playSfx("warning");

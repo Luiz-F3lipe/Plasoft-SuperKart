@@ -236,7 +236,7 @@ export function botInput(
 function dumbItem(kart: Kart, all: Kart[]): "fwd" | "back" | null {
   const k = kart.phys;
   if (kart.item === "cafe" || kart.item === "camisinha") return "fwd";
-  if (kart.item === "trello" || kart.item === "narguile") return kart.place > 1 ? "fwd" : null;
+  if (kart.item === "trello" || kart.item === "narguile" || kart.item === "consolo") return kart.place > 1 ? "fwd" : null;
   const fx = Math.sin(k.heading);
   const fz = Math.cos(k.heading);
   const behind = all.some((o) => {
@@ -277,6 +277,7 @@ function smartItem(kart: Kart, all: Kart[], track: Track, held: number): "fwd" |
     }
     case "trello":
     case "narguile":
+    case "consolo":
       return kart.place > 1 ? "fwd" : held > 12 ? "fwd" : null;
     case "bola":
       if (inSight) return "fwd";
