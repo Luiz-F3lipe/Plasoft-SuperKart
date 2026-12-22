@@ -1,10 +1,11 @@
 /** Cenário: pista, zebras, muros, largada, caixas de item, árvores e prédios. */
 import * as THREE from "three";
-import { BOOST_PAD, FRESHWATER_BEACH, itemBoxPositions, JONAS_RAMOS_PARK, LAGES_TOUR, pointAt, type Track } from "@plasoft/shared";
+import { BOOST_PAD, FRESHWATER_BEACH, gapAt, ITAJAI_NAVEGANTES, itemBoxPositions, JONAS_RAMOS_PARK, LAGES_TOUR, pointAt, type Track } from "@plasoft/shared";
 import { BRAND, brandTexture, buildHills, buildPlasoftScenery, drawLogo } from "./plasoftScenery";
 import { buildJonasRamosScenery } from "./jonasRamosScenery";
 import { buildLagesScenery } from "./lagesScenery";
 import { buildPraiaScenery } from "./praiaScenery";
+import { buildItajaiScenery } from "./itajaiScenery";
 import { findAnimated, mergeStatic, repeatUv } from "./optimize";
 
 function rng(seed: number) {
@@ -25,6 +26,11 @@ function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D)
   return t;
 }
 
+/** O segmento i → j cai no buraco da ponte quebrada (não tem asfalto, muro nem laje). */
+function holeSeg(track: Track, i: number, j: number) {
+  return !!track.gaps.length && (!!gapAt(track, i) || !!gapAt(track, j));
+}
+
 /** Faixa ao longo da pista entre dois deslocamentos laterais. */
 function ribbon(track: Track, inner: number, outer: number, y: number, colorAt: (i: number) => THREE.Color, stride = 1) {
   const pos: number[] = [];
@@ -32,6 +38,7 @@ function ribbon(track: Track, inner: number, outer: number, y: number, colorAt: 
   const n = track.points.length;
   for (let i = 0; i < n; i += stride) {
     const j = (i + stride) % n;
+    if (holeSeg(track, i, j)) continue;
     const a = track.points[i];
     const b = track.points[j];
     const ta = track.tangents[i];
@@ -65,6 +72,7 @@ function wall(track: Track, lateral: number, height: number, colorAt: (i: number
   const n = track.points.length;
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
+    if (holeSeg(track, i, j)) continue;
     const a = track.points[i];
     const b = track.points[j];
     const ta = track.tangents[i];
@@ -89,13 +97,14 @@ function wall(track: Track, lateral: number, height: number, colorAt: (i: number
 }
 
 /**
- * Amostras elevadas onde outro trecho da pista passa por baixo (vão livre do viaduto):
- * ali não pode ter aterro, só a laje.
+ * Amostras elevadas onde outro trecho da pista passa por baixo (vão livre do viaduto) ou
+ * ponte sobre o rio: ali não pode ter aterro, só a laje.
  */
 function openSpan(track: Track): boolean[] {
   const n = track.points.length;
   const clear = track.wallDist * 2 + 10;
   return track.points.map((p, i) => {
+    if (track.open[i]) return true;
     if (track.heights[i] < 2) return false;
     for (let j = 0; j < n; j += 2) {
       if (track.heights[j] > 1) continue;
@@ -117,6 +126,7 @@ function buildBridgeDeck(track: Track, span: boolean[]) {
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
     if (track.heights[i] < 0.05 && track.heights[j] < 0.05) continue;
+    if (holeSeg(track, i, j)) continue;
     const a = track.points[i];
     const b = track.points[j];
     const ta = track.tangents[i];
@@ -132,12 +142,61 @@ function buildBridgeDeck(track: Track, span: boolean[]) {
       under.push(...at(ta, a, -W, ua), ...at(tb, b, -W, ub), ...at(ta, a, W, ua), ...at(ta, a, W, ua), ...at(tb, b, -W, ub), ...at(tb, b, W, ub));
     }
     // Cabeceira: parede do aterro onde começa/termina o vão livre
-    if (span[i] !== span[j]) {
+    // Ponte sobre o rio começa/termina na margem: a cabeceira desce até o chão
+    if (span[i] !== span[j] && !track.open[i] && !track.open[j]) {
       const k = span[i] ? j : i;
       const p = track.points[k];
       const t = track.tangents[k];
       const h = track.heights[k];
       ends.push(...at(t, p, -W, 0), ...at(t, p, W, 0), ...at(t, p, -W, h), ...at(t, p, -W, h), ...at(t, p, W, 0), ...at(t, p, W, h));
+    }
+  }
+  // Pilares das pontes sobre o rio (onde a laje é alta)
+  const pillar = new THREE.CylinderGeometry(1.1, 1.3, 1, 10);
+  for (let i = 0; i < n; i += 18) {
+    const h = track.heights[i];
+    if (!track.open[i] || h < 3) continue;
+    // Nada de pilar colado no buraco: a ponte quebrou ali
+    if (track.gaps.some((g) => i > g.from - 8 && i < g.to + 8)) continue;
+    const p = track.points[i];
+    const t = track.tangents[i];
+    for (const s of [-1, 1]) {
+      const c = new THREE.Mesh(pillar, concrete);
+      c.scale.y = h - 1;
+      c.position.set(p.x - t.z * s * W * 0.6, (h - 1) / 2, p.z + t.x * s * W * 0.6);
+      c.castShadow = true;
+      g.add(c);
+    }
+  }
+  // Ponte quebrada: o concreto rachado nas duas beiradas do buraco, com a ferragem para fora
+  const rebar = new THREE.MeshStandardMaterial({ color: "#6b4a32", roughness: 0.8 });
+  for (const gap of track.gaps) {
+    for (const [edge, dir] of [[gap.from - 1, 1], [gap.to + 1, -1]] as const) {
+      const p = track.points[edge];
+      const t = track.tangents[edge];
+      const h = track.heights[edge];
+      const heading = Math.atan2(t.x, t.z);
+      const face = new THREE.Mesh(new THREE.BoxGeometry(W * 2, 1.4, 0.6), concrete);
+      face.position.set(p.x + t.x * dir * 0.3, h - 0.7, p.z + t.z * dir * 0.3);
+      face.rotation.y = heading;
+      g.add(face);
+      // Pedaços quebrados pendurados e ferros tortos
+      for (let k = 0; k < 14; k++) {
+        const lat = -W + ((k + 0.5) / 14) * W * 2;
+        const len = 1.2 + ((k * 37) % 10) / 6;
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, len, 4), rebar);
+        const bend = ((k * 53) % 7) / 10 - 0.3;
+        bar.position.set(p.x - t.z * lat + t.x * dir * (0.4 + len / 2), h - 0.3 - k % 3 * 0.3, p.z + t.x * lat + t.z * dir * (0.4 + len / 2));
+        bar.rotation.set(Math.PI / 2 + bend, heading, 0, "YXZ");
+        g.add(bar);
+      }
+      for (let k = 0; k < 4; k++) {
+        const lat = -W + 3 + k * ((W * 2 - 6) / 3);
+        const chunk = new THREE.Mesh(new THREE.BoxGeometry(2 + (k % 2), 0.8, 1.2), concrete);
+        chunk.position.set(p.x - t.z * lat + t.x * dir * 0.9, h - 1.4 - (k % 2) * 0.4, p.z + t.x * lat + t.z * dir * 0.9);
+        chunk.rotation.set(0.4 * dir * (k % 2 ? 1 : -1), heading + k, 0.3);
+        g.add(chunk);
+      }
     }
   }
   for (const pos of [top, under, ends]) {
@@ -314,7 +373,7 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
   const wallColor = (i: number) => wallColors[Math.floor(i / 3) % 4];
   const openSpanAt = openSpan(track);
   // Embaixo do viaduto a laje tem 1 m de espessura; nas rampas o muro desce até o chão (aterro)
-  const wallBottom = (i: number) => (track.heights[i] < 0.05 ? 0 : openSpanAt[i] ? track.heights[i] - 1 : 0);
+  const wallBottom = (i: number) => (track.heights[i] < 0.05 ? 0 : openSpanAt[i] ? Math.max(0, track.heights[i] - 1) : 0);
   for (const side of [-1, 1]) {
     const m = new THREE.Mesh(wall(track, side * track.wallDist, 1.1, wallColor, wallBottom), vc());
     m.castShadow = true;
@@ -457,6 +516,11 @@ export function buildWorld(scene: THREE.Scene, track: Track): World {
     const lages = buildLagesScenery(track, farFromTrack);
     scenery = lages.group;
     animateScenery = lages.update;
+  } else if (track.def.id === ITAJAI_NAVEGANTES.id) {
+    const itj = buildItajaiScenery(track, farFromTrack);
+    scenery = itj.group;
+    animateScenery = itj.update;
+    skyline = false;
   } else if (track.def.id === FRESHWATER_BEACH.id) {
     const praia = buildPraiaScenery(track, farFromTrack);
     scenery = praia.group;

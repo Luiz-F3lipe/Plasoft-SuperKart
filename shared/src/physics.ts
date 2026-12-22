@@ -5,7 +5,7 @@
  * Convenção: frente do kart = (sin(heading), cos(heading)) no plano XZ.
  * Aumentar o heading vira para a ESQUERDA.
  */
-import { heightAt, inWater, LEVEL_GAP, onBoostPad, queryTrack, WATER_TOP_FACTOR, type Track } from "./track.js";
+import { gapAt, heightAt, inWater, LEVEL_GAP, onBoostPad, pointAt, queryTrack, WATER_TOP_FACTOR, type Track } from "./track.js";
 
 export interface InputState {
   up: boolean;
@@ -40,6 +40,12 @@ export interface KartPhysics {
   slip: number;
   /** Está acelerando para frente neste passo. Kart parado sem acelerar fica "plantado". */
   drive: boolean;
+  /** Velocidade vertical (m/s). No chão acompanha a rampa; no ar, a gravidade. */
+  vy: number;
+  /** Está no ar (pulo da ponte quebrada). */
+  air: boolean;
+  /** Caiu no rio: tempo restante até ser resgatado do outro lado (s; 0 = não caiu). */
+  fall: number;
 }
 
 export const PHYS = {
@@ -104,6 +110,14 @@ export const PHYS = {
    * em vez de arremessar o kart para o outro lado.
    */
   maxSeparation: 0.35,
+  /** Gravidade arcade (m/s²): pulo curto e pesado. */
+  gravity: 20,
+  /** No ar a direção responde só esta fração. */
+  airSteer: 0.4,
+  /** Tempo afundando no rio antes do resgate (s). */
+  fallTime: 1.6,
+  /** O resgate põe o kart esta distância (m) depois do buraco. */
+  rescueAhead: 10,
 };
 
 /** Giro (rad/s) do kart nesta velocidade: sobe até `steerFullSpeed` e fica mais duro perto da máxima. */
@@ -123,6 +137,10 @@ function approach(v: number, target: number, step: number) {
 }
 
 export function stepKart(k: KartPhysics, input: InputState, dt: number, track: Track, speedFactor = 1): void {
+  if (k.fall > 0) {
+    sinkAndRescue(k, dt, track);
+    return;
+  }
   const spinning = k.spin > 0;
   const prevHeading = k.heading;
   if (k.spin > 0) k.spin = Math.max(0, k.spin - dt);
@@ -141,7 +159,7 @@ export function stepKart(k: KartPhysics, input: InputState, dt: number, track: T
 
   // Direção: proporcional à velocidade, mais dura em alta; invertida na ré, como num carro de verdade
   if (spinning) k.heading += 10 * dt;
-  else k.heading += steer * turnRate(k.speed, PHYS.maxSpeed * speedFactor) * Math.sign(k.speed) * dt;
+  else k.heading += steer * turnRate(k.speed, PHYS.maxSpeed * speedFactor) * Math.sign(k.speed) * dt * (k.air ? PHYS.airSteer : 1);
 
   // O kart girou mas a velocidade ainda não: reprojeta na nova direção (parte vira deslize lateral)
   const vx = Math.sin(prevHeading) * k.speed + Math.cos(prevHeading) * k.slip;
@@ -152,8 +170,10 @@ export function stepKart(k: KartPhysics, input: InputState, dt: number, track: T
   k.slip = vx * fz - vz * fx;
   k.slip *= Math.exp(-PHYS.grip * dt);
 
-  // Aceleração / freio / ré
-  if (spinning) {
+  // Aceleração / freio / ré (no ar o kart só segue o embalo)
+  if (k.air) {
+    // nada
+  } else if (spinning) {
     k.speed *= Math.pow(0.15, dt);
   } else if (down) {
     k.speed = k.speed > 0.5 ? Math.max(0, k.speed - PHYS.brake * dt) : approach(k.speed, -PHYS.reverseMax, PHYS.reverseAccel * dt);
@@ -171,7 +191,7 @@ export function stepKart(k: KartPhysics, input: InputState, dt: number, track: T
   } else {
     k.speed = approach(k.speed, 0, PHYS.coastDrag * (k.offroad ? 2 : 1) * dt);
   }
-  if (k.offroad && !boosting) k.speed *= Math.exp(-PHYS.offroadDrag * dt);
+  if (k.offroad && !boosting && !k.air) k.speed *= Math.exp(-PHYS.offroadDrag * dt);
 
   // Movimento (motor + deslize lateral + empurrão das batidas)
   const [mx, mz] = kartVelocity(k);
@@ -186,10 +206,11 @@ export function stepKart(k: KartPhysics, input: InputState, dt: number, track: T
   // Pista: grama e muro
   const q = queryTrack(track, k.x, k.z, k.trackIndex);
   k.trackIndex = q.index;
-  k.y = heightAt(track, q.index, k.x, k.z);
+  updateHeight(k, dt, track, q.lateral);
+  if (k.fall > 0) return;
   const abs = Math.abs(q.lateral);
   k.offroad = abs > track.halfWidth;
-  if (!spinning && onBoostPad(track, q.index, q.lateral)) k.boost = Math.max(k.boost, PHYS.padBoost);
+  if (!spinning && !k.air && onBoostPad(track, q.index, q.lateral)) k.boost = Math.max(k.boost, PHYS.padBoost);
   const wall = track.wallDist - PHYS.kartRadius;
   if (abs > wall) {
     // Empurra de volta para dentro e perde velocidade
@@ -220,8 +241,88 @@ export function stepKart(k: KartPhysics, input: InputState, dt: number, track: T
   }
 }
 
+/**
+ * Altura do kart: no chão acompanha o asfalto (e guarda a subida da rampa em `vy`); se o
+ * chão some mais rápido que a gravidade puxa (fim da rampinha da ponte quebrada), voa.
+ * Pousar no buraco, ou bater na cabeceira do outro lado, é cair no rio.
+ */
+function updateHeight(k: KartPhysics, dt: number, track: Track, lateral: number) {
+  const ground = heightAt(track, k.trackIndex, k.x, k.z);
+  const ballistic = k.y + k.vy * dt - 0.5 * PHYS.gravity * dt * dt;
+  if (ballistic > ground + 0.1) {
+    k.vy -= PHYS.gravity * dt;
+    k.y = ballistic;
+    k.air = true;
+    return;
+  }
+  const gap = gapAt(track, k.trackIndex);
+  // Voando baixo demais para a cabeceira do outro lado: bateu no concreto e caiu
+  if (gap || (k.air && ground - ballistic > 1)) {
+    startFall(k, track, lateral, gap);
+    return;
+  }
+  // No chão, `vy` é a subida da rampa (limitada: degrau não vira catapulta)
+  const climb = Math.abs(k.speed) * 0.5 + 1;
+  k.vy = Math.max(-climb, Math.min(climb, (ground - k.y) / dt));
+  k.y = ground;
+  k.air = false;
+}
+
+function startFall(k: KartPhysics, track: Track, lateral: number, gap = gapAt(track, k.trackIndex)) {
+  // Bateu na cabeceira: volta para dentro do buraco, encostado nela
+  if (!gap) {
+    const n = track.points.length;
+    const back = track.gaps.find((g) => ((k.trackIndex - g.to + n) % n) < 20);
+    if (back) {
+      const p = pointAt(track, track.dist[back.to] - 1.5, lateral);
+      k.x = p.x;
+      k.z = p.z;
+      k.trackIndex = p.index;
+    }
+  }
+  k.fall = PHYS.fallTime;
+  k.y = Math.min(k.y, 0);
+  k.vy = 0;
+  k.air = false;
+  k.speed = k.slip = k.pushX = k.pushZ = k.boost = k.spin = 0;
+}
+
+/** Afundando no rio; no fim do tempo o kart é resgatado depois do buraco, parado. */
+function sinkAndRescue(k: KartPhysics, dt: number, track: Track) {
+  k.fall = Math.max(0, k.fall - dt);
+  k.drive = false;
+  k.y = Math.max(-3, k.y - 1.5 * dt);
+  if (k.fall > 0) return;
+  const n = track.points.length;
+  // Buraco mais próximo (o kart pode ter caído de ré, vindo do outro lado)
+  let gap = track.gaps[0];
+  let best = Infinity;
+  for (const g of track.gaps) {
+    const mid = (g.from + g.to) / 2;
+    const d = Math.min(Math.abs(k.trackIndex - mid), n - Math.abs(k.trackIndex - mid));
+    if (d < best) {
+      best = d;
+      gap = g;
+    }
+  }
+  if (!gap) return;
+  const q = queryTrack(track, k.x, k.z, k.trackIndex);
+  const lateral = Math.max(-track.halfWidth * 0.6, Math.min(track.halfWidth * 0.6, q.lateral));
+  const p = pointAt(track, track.dist[gap.to] + PHYS.rescueAhead, lateral);
+  k.x = p.x;
+  k.z = p.z;
+  k.heading = p.heading;
+  k.trackIndex = p.index;
+  k.y = track.heights[p.index];
+  k.vy = 0;
+  k.air = false;
+}
+
 export function newKartPhysics(x: number, z: number, heading: number, trackIndex: number): KartPhysics {
-  return { x, z, heading, speed: 0, trackIndex, spin: 0, boost: 0, offroad: false, pushX: 0, pushZ: 0, slip: 0, drive: false, y: 0 };
+  return {
+    x, z, heading, speed: 0, trackIndex, spin: 0, boost: 0, offroad: false, pushX: 0, pushZ: 0, slip: 0, drive: false, y: 0,
+    vy: 0, air: false, fall: 0,
+  };
 }
 
 // ------------------------------------------------------------------ acerto de itens

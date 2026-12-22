@@ -215,6 +215,30 @@ Pendências:
   - O cenário pode trocar a cor do chão (`ground`: areia) e desligar os prédios em volta (`skyline: false`).
 - Benchmark: `TRACK=praia npm run bench:bots -w server -- dificil`. Tempos de 2 voltas: Normal ~104 s, Difícil ~98 s, Insano ~96 s. No Difícil, os 7 bots chegam dentro de 3 s.
 
+## Pista "Itajaí x Navegantes": duas pontes quebradas (17/12/2026, branch `pista-itajai-navegantes`)
+- `ITAJAI_NAVEGANTES` tem ~2,87 km por volta e 24 m de asfalto. É a maior pista e a mais travada.
+  - O Rio Itajaí-Açu corre em z = 0, de oeste para leste, e deságua no mar (x > 395) entre os molhes. Itajaí fica ao sul e Navegantes ao norte.
+  - **As duas travessias são pontes quebradas com pulo**: a leste em x = 230 (ida) e a oeste em x = -230 (volta). Cada uma tem 7 m de altura, 70 m planos de cada lado do meio, rampas de 45 m e um buraco de 18 m.
+  - Traçado: largada na Av. Beira-Rio → "S" do centro de Itajaí → grampo da Matriz → ponte leste → curva para a praia → chicane da Av. Beira-Mar → curvão → "U" com grampo pelo centro de Navegantes → descida pela Igreja Matriz → ponte oeste → curva de volta para a Beira-Rio.
+- **Ponte quebrada**: `bridges[].gap` (m sem laje no meio) e `open` (vão livre sobre o rio, só a laje e os pilares).
+  - Antes do buraco há uma rampinha (`JUMP_KICK`: 12 m, +2,4 m).
+  - Em `Track` ficam `gaps` (índices sem laje), `open` e `gapAt()`. O fundo do buraco fica em `GAP_FLOOR`.
+- Física do pulo (`shared/src/physics.ts`): `KartPhysics` ganhou `vy`, `air` e `fall`.
+  - No chão, `vy` acompanha a rampa. Se o chão some mais rápido que a gravidade (`PHYS.gravity` = 20), o kart voa. No ar, ele não acelera e a direção responde só 40%.
+  - Se pousar no buraco ou bater na cabeceira, cai no rio: afunda por 1,6 s (`fallTime`) e reaparece parado 10 m depois do buraco mais próximo.
+  - Passa a partir de ~83 km/h (a máxima é 108). Quem leva item na reta da ponte cai. Antes de cada ponte há um turbo de cada lado.
+- Itens e turbos: são 12 fileiras de caixas (48 caixas, uma fileira a cada ~250 m), duas delas em cima das pontes logo depois do pouso. São 14 turbos, nas saídas de curva e nas retas, alternando o lado.
+  - Turbos seguidos ficam do mesmo lado. Turbo no meio da pista, ou trocando de lado, junta os bots e eles se batem (foi o que aconteceu com um turbo em 0,745).
+  - `heightAt` não interpola com o fundo do buraco: a beirada é um degrau seco, e do lado da laje continua a inclinação da rampinha.
+  - O snapshot manda `fall`. O cliente afunda junto com o servidor, toca o "tchibum" e mostra o aviso "Caiu no Itajaí-Açu!".
+- `client/src/itajaiScenery.ts`:
+  - Capivaras animadas: pastam, levantam a cabeça e às vezes têm um passarinho em cima. A placa avisa "CUIDADO: CAPIVARAS".
+  - Igreja Matriz de Itajaí; porto com guindastes, contêineres e navio; barcos de pesca; molhes com farol; espigões de Balneário Camboriú ao fundo.
+  - Ferry boats atracados e um fazendo a travessia entre as pontes ("FILA DE 2 HORAS — PULA A PONTE QUE É MAIS RÁPIDO").
+  - Navegantes: Igreja Matriz com o barco azul e branco "N. Sra. dos Navegantes", praia com guarda-sóis e quiosques, e um avião descendo para o aeroporto.
+  - Placas de aviso antes de cada pulo.
+- Benchmark: `TRACK=itajai npm run bench:bots -w server -- dificil`. O bench conta as quedas no rio e agora vai até 400 s. Tempos de 2 voltas: Normal ~195–210 s (raspa bastante nas chicanes), Difícil ~184–190 s, Insano ~180–188 s. Difícil e Insano não caem sozinhos.
+
 ## Otimização para PC fraco (10/12/2026, branch `otimizacao-pc-fraco`)
 - **Qualidade gráfica** em Configurações → Gráficos: Automático (padrão), Baixo, Médio ou Alto. A escolha fica salva no navegador (`psk-quality`). Presets em `client/src/quality.ts`:
   - **Alto**: igual ao que era antes (resolução até 2x, antialias, sombra da pista inteira 4096², desfoque atrás dos menus).

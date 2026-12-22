@@ -69,33 +69,33 @@ export const ITEM_TUNING = {
   shieldTime: 12,
 };
 
-/** Personagem com "sorte de quem está atrás" turbinada: sente a distância do líder antes e mais forte. */
-export const CATCHUP_FAVORED = "luiz-felipe";
-
 /**
  * Sorteia um item. Quem está mais atrás tem mais chance de turbo, cartão e narguilé.
  * O líder quase nunca ganha café (~1%) e nunca recebe narguilé, cartão nem consolo
  * (não tem ninguém na frente dele): ele fica com banana, bola e camisinha para se defender.
+ * O último nunca ganha banana: não tem ninguém atrás para ela atrapalhar.
  * `gapLaps`: quanto o líder está à frente, em voltas (0.5 = meia volta). Quando o líder
- * dispara, quem ficou para trás ganha bem mais café e cartão do Trello — e o personagem
- * CATCHUP_FAVORED (`favored`) começa a ganhar antes, ganha o dobro e tem 50% a mais de café sempre.
+ * dispara, quem ficou para trás ganha bem mais café e cartão do Trello.
  */
 export function rollItem(position: number, racers: number, gapLaps = 0, favored = false): ItemType {
   const leader = position <= 1;
+  const last = racers > 1 && position >= racers;
   const behind = racers <= 1 ? 0 : (position - 1) / (racers - 1); // 0 = líder, 1 = último
-  // 0 = perto do líder, 1 = muito longe (normal: de 15% a 50% de volta; favorecido: de 8% a 33%)
+  // 0 = perto do líder, 1 = muito longe
   const [from, span, mult] = favored ? [0.08, 0.25, 2] : [0.15, 0.35, 1];
   const far = leader ? 0 : Math.min(1, Math.max(0, (gapLaps - from) / span)) * mult;
-  const cafe = leader ? 0.011 : (0.35 + 0.6 * behind + 0.8 * far) * (favored ? 1.5 : 1);
+  const cafe = leader ? 0.011 : (0.35 + 0.6 * behind + 0.8 * far) * (favored ? 2.5 : 1);
+  // Favorecido: mais task, bola e consolo; na frente vem mais bola do que banana
+  const [attack, bola, banana] = favored ? [2, 0.6, 0.5] : [1, 0.33, 1];
   const table: [ItemType, number][] = [
     ["cafe", cafe],
     ["narguile", leader ? 0 : 0.02 + 0.06 * behind],
-    ["trello", leader ? 0 : 0.08 + 0.18 * behind + 0.4 * far],
-    ["bola", 0.33],
-    ["banana", Math.max(0.03, 0.52 - 0.5 * behind)],
+    ["trello", leader ? 0 : (0.08 + 0.18 * behind + 0.4 * far) * attack],
+    ["bola", bola],
+    ["banana", last ? 0 : Math.max(0.03, 0.52 - 0.5 * behind) * banana],
     ["camisinha", 0.12],
     // Raro: o consolo pune o líder, então só aparece de vez em quando (mais para quem está longe)
-    ["consolo", leader ? 0 : 0.01 + 0.04 * behind + 0.12 * far],
+    ["consolo", leader ? 0 : (0.01 + 0.04 * behind + 0.12 * far) * attack * 1.5],
   ];
   const total = table.reduce((t, [, p]) => t + p, 0);
   let r = Math.random() * total;

@@ -25,8 +25,11 @@ export interface TrackDef {
   /**
    * Trechos elevados (ponte/viaduto): centro (fração da volta), altura (m), meio comprimento
    * do trecho plano em cima (m) e comprimento de cada rampa (m).
+   * `open`: o trecho plano é vão livre (passa por cima de um rio): só a laje, sem aterro.
+   * `gap`: ponte quebrada. Os `gap` m do meio não têm laje (cai no rio); logo antes dele há uma
+   * rampinha de pulo (`JUMP_KICK`). Quem chega rápido voa para o outro lado.
    */
-  bridges?: { at: number; height: number; flat: number; ramp: number }[];
+  bridges?: { at: number; height: number; flat: number; ramp: number; open?: boolean; gap?: number }[];
   /** Trechos dentro da água (vau, beira do rio): de/até (frações da volta, sem passar da largada). */
   water?: { from: number; to: number }[];
 }
@@ -35,6 +38,11 @@ export interface TrackDef {
 export const WATER_TOP_FACTOR = 0.8;
 /** Diferença de altura a partir da qual dois karts (ou kart e item) estão em andares diferentes. */
 export const LEVEL_GAP = 3;
+
+/** Altura do "chão" no buraco da ponte quebrada: o kart que cai afunda no rio. */
+export const GAP_FLOOR = -0.6;
+/** Rampinha de pulo antes do buraco: comprimento e quanto ela sobe (m). */
+export const JUMP_KICK = { length: 12, height: 2.4 };
 
 /** Tamanho da placa de turbo (meia largura / meio comprimento, em m). */
 export const BOOST_PAD = { halfWidth: 2.6, halfLength: 3.2 };
@@ -253,8 +261,96 @@ export const FRESHWATER_BEACH: TrackDef = {
   water: [{ from: 0.165, to: 0.285 }],
 };
 
+/**
+ * Pista 5: "Itajaí x Navegantes", cruzando o Rio Itajaí-Açu duas vezes (x = leste, z = sul).
+ * O rio corre de oeste para leste em z = 0 e deságua no mar a leste. Itajaí fica ao sul,
+ * Navegantes ao norte. As DUAS pontes são quebradas: tem que pular por cima do buraco
+ * (quem chega devagar cai no rio).
+ * Largada na Av. Beira-Rio (Itajaí, com as capivaras no gramado da margem) → "S" do centro de
+ * Itajaí → grampo da Matriz → reta da ponte leste (pulo) → Navegantes: curva para a praia →
+ * chicane da Av. Beira-Mar → curvão → "U" com grampo pelo centro → descida pela Igreja Matriz
+ * (a do barco) → ponte oeste (pulo) → curva de volta para a Beira-Rio.
+ * ~2,9 km por volta, 24 m de asfalto.
+ */
+export const ITAJAI_NAVEGANTES: TrackDef = {
+  id: "itajai",
+  name: "Itajaí x Navegantes",
+  controlPoints: [
+    [-80, 150], // largada/chegada, na Av. Beira-Rio
+    [-20, 146],
+    [30, 155], // curva à direita para o centro de Itajaí
+    [55, 190],
+    [50, 235], // "S" do centro
+    [80, 272],
+    [130, 282],
+    [160, 310],
+    [175, 352], // grampo da Matriz
+    [212, 375],
+    [244, 348],
+    [232, 290],
+    [230, 220], // reta da ponte leste (pulo)
+    [230, 0],
+    [230, -190],
+    [240, -232], // Navegantes: curva à direita para a praia
+    [272, -260],
+    [318, -266],
+    [350, -298], // chicane da Av. Beira-Mar
+    [332, -338],
+    [352, -380],
+    [336, -425], // curvão para o centro
+    [292, -442],
+    [240, -422],
+    [190, -384],
+    [132, -372], // "U" pelo centro, com grampo
+    [92, -330],
+    [62, -282],
+    [22, -268],
+    [-6, -300],
+    [-20, -358],
+    [-58, -398],
+    [-112, -412],
+    [-170, -404],
+    [-214, -370], // curva à esquerda descendo pela Igreja Matriz
+    [-232, -316],
+    [-230, -230], // reta da ponte oeste (pulo)
+    [-230, 0],
+    [-230, 190],
+    [-218, 236], // curva à esquerda de volta para a Beira-Rio
+    [-185, 256],
+    [-150, 238],
+    [-128, 196],
+    [-112, 160],
+  ],
+  halfWidth: 12,
+  grassMargin: 6,
+  // Pista grande: caixas a cada ~250 m, inclusive em cima das pontes logo depois do pouso
+  itemRows: [0.07, 0.135, 0.21, 0.31, 0.36, 0.41, 0.52, 0.61, 0.66, 0.76, 0.87, 0.97],
+  // Beira-Rio, saída do "S", embalo para os dois pulos (um de cada lado), descida das pontes,
+  // Beira-Mar, saída do curvão, entrada e saída do "U", descida pela Matriz e volta para a largada
+  boostPads: [
+    [0.035, 5],
+    [0.1, -4],
+    [0.235, -5],
+    [0.235, 5],
+    [0.345, 4],
+    [0.44, -4],
+    [0.5, 0],
+    [0.56, 4],
+    [0.655, -4],
+    [0.68, -4],
+    [0.795, -5],
+    [0.795, 5],
+    [0.905, -4],
+    [0.985, 0],
+  ],
+  bridges: [
+    { at: 0.288, height: 7, flat: 70, ramp: 45, open: true, gap: 18 },
+    { at: 0.8463, height: 7, flat: 70, ramp: 45, open: true, gap: 18 },
+  ],
+};
+
 /** Pistas que o anfitrião pode escolher no lobby (a primeira é a padrão). */
-export const TRACKS: TrackDef[] = [PLASOFT_CIRCUIT, JONAS_RAMOS_PARK, LAGES_TOUR, FRESHWATER_BEACH];
+export const TRACKS: TrackDef[] = [PLASOFT_CIRCUIT, JONAS_RAMOS_PARK, LAGES_TOUR, FRESHWATER_BEACH, ITAJAI_NAVEGANTES];
 export const DEFAULT_TRACK = PLASOFT_CIRCUIT.id;
 
 export function getTrackDef(id: string | undefined): TrackDef {
@@ -281,6 +377,10 @@ export interface Track {
   heights: number[];
   /** Trechos dentro da água: índices das amostras (de/até, inclusive). */
   water: { from: number; to: number }[];
+  /** Amostras em vão livre de ponte sobre o rio (sem aterro embaixo). */
+  open: boolean[];
+  /** Buracos das pontes quebradas: índices das amostras sem laje (de/até, inclusive). */
+  gaps: { from: number; to: number }[];
 }
 
 const SAMPLE_STEP = 1.5;
@@ -337,17 +437,38 @@ export function buildTrack(def: TrackDef): Track {
     return { x: (b.x - a.x) / len, z: (b.z - a.z) / len };
   });
 
-  // Altura: rampas suaves (smoothstep) subindo até o trecho plano de cada ponte
+  // Altura: rampas suaves (smoothstep) subindo até o trecho plano de cada ponte.
+  // Ponte quebrada: rampinha de pulo e, no meio, o buraco (sem laje, rio embaixo).
+  const open = points.map(() => false);
+  const gapAt = points.map(() => false);
   const heights = points.map((_, i) => {
     let h = 0;
+    let hole = false;
     for (const b of def.bridges ?? []) {
-      let along = Math.abs(i * step - b.at * total);
-      along = Math.min(along, total - along);
+      let s = i * step - b.at * total;
+      if (s > total / 2) s -= total;
+      else if (s < -total / 2) s += total;
+      const along = Math.abs(s);
       const t = 1 - (along - b.flat) / b.ramp;
       const k = t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
-      h = Math.max(h, b.height * k);
+      let bh = b.height * k;
+      if (b.open && along <= b.flat) open[i] = true;
+      if (b.gap) {
+        const half = b.gap / 2;
+        if (along < half) hole = true;
+        else if (s < -half && s > -half - JUMP_KICK.length) bh += (JUMP_KICK.height * (s + half + JUMP_KICK.length)) / JUMP_KICK.length;
+      }
+      h = Math.max(h, bh);
     }
-    return h;
+    gapAt[i] = hole;
+    return hole ? GAP_FLOOR : h;
+  });
+  const gaps: { from: number; to: number }[] = [];
+  gapAt.forEach((g, i) => {
+    if (!g) return;
+    const last = gaps[gaps.length - 1];
+    if (last && last.to === i - 1) last.to = i;
+    else gaps.push({ from: i, to: i });
   });
 
   return {
@@ -355,6 +476,8 @@ export function buildTrack(def: TrackDef): Track {
     points,
     tangents,
     heights,
+    open,
+    gaps,
     water: (def.water ?? []).map((w) => ({ from: Math.round(w.from * count), to: Math.round(w.to * count) })),
     dist: points.map((_, i) => i * step),
     length: total,
@@ -373,6 +496,11 @@ export function heightAt(track: Track, index: number, x: number, z: number): num
   const along = (x - p.x) * t.x + (z - p.z) * t.z;
   const j = along >= 0 ? (index + 1) % n : (index - 1 + n) % n;
   const f = Math.min(1, Math.abs(along) / track.step);
+  // Beirada do buraco da ponte quebrada: degrau seco. Do lado da laje, segue a inclinação dela
+  if (track.gaps.length && !gapAt(track, index) !== !gapAt(track, j)) {
+    const o = along >= 0 ? (index - 1 + n) % n : (index + 1) % n;
+    return track.heights[index] + (track.heights[index] - track.heights[o]) * f;
+  }
   return track.heights[index] + (track.heights[j] - track.heights[index]) * f;
 }
 
@@ -386,6 +514,12 @@ export function slopeAt(track: Track, index: number): number {
 export function inWater(track: Track, index: number): boolean {
   for (const w of track.water) if (index >= w.from && index <= w.to) return true;
   return false;
+}
+
+/** O buraco da ponte quebrada que contém a amostra `index` (ou undefined). */
+export function gapAt(track: Track, index: number): { from: number; to: number } | undefined {
+  for (const g of track.gaps) if (index >= g.from && index <= g.to) return g;
+  return undefined;
 }
 
 /** O ponto (amostra `index`, deslocamento `lateral`) está em cima de alguma placa de turbo? */

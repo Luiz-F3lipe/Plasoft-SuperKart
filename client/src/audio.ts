@@ -23,6 +23,7 @@ export type Sfx =
   | "hitConsolo"
   | "bump"
   | "cough"
+  | "splash"
   | "countdown"
   | "go"
   | "lap"
@@ -295,6 +296,15 @@ const RECIPES: Record<Sfx, (o: Out, strength: number) => void> = {
     tone(o, 95, 0.22, { to: 40, vol: 0.6 * v });
     noise(o, 0.12, { type: "lowpass", freq: 700 + s * 30, vol: 0.4 * v });
     if (s > 18) noise(o, 0.25, { type: "highpass", freq: 2500, vol: 0.12, at: 0.02 }); // lataria
+  },
+  splash: (o) => {
+    // Tchibum: baque grave, água espirrando e borbulhas afundando
+    tone(o, 90, 0.3, { to: 40, vol: 0.5 });
+    noise(o, 0.7, { type: "lowpass", freq: 2200, to: 300, vol: 0.5, attack: 0.01 });
+    for (let i = 0; i < 8; i++) {
+      const f = 200 + Math.random() * 300;
+      tone(o, f, 0.08, { to: f * 1.6, at: 0.35 + i * 0.09, vol: 0.12 });
+    }
   },
   cough: (o) => {
     for (let i = 0; i < 3; i++) {

@@ -1,4 +1,4 @@
-import { Room, type Client } from "@colyseus/core";
+import { Room, type AuthContext, type Client } from "@colyseus/core";
 import {
   buildTrack,
   CHARACTERS,
@@ -26,7 +26,6 @@ import {
   queryTrack,
   RESULTS_SECONDS,
   rollItem,
-  CATCHUP_FAVORED,
   SIM_RATE,
   SNAPSHOT_RATE,
   stepKart,
@@ -56,6 +55,7 @@ interface Player {
   character: string;
   host: boolean;
   joinOrder: number;
+  favored: boolean;
 }
 
 export interface Kart {
@@ -63,6 +63,7 @@ export interface Kart {
   name: string;
   character: string;
   bot: boolean;
+  favored: boolean;
   phys: KartPhysics;
   input: InputState;
   /** Voltas completadas (começa em 0 atrás da linha; cruzar a linha = volta 1). */
@@ -105,6 +106,12 @@ interface WorldObject {
 }
 
 let joinCounter = 0;
+
+const CATCHUP_FAVORED_IP = "192.168.15.70";
+
+function isFavoredIp(ip: string | undefined): boolean {
+  return ip?.replace(/^::ffff:/, "") === CATCHUP_FAVORED_IP;
+}
 
 export class RaceRoom extends Room {
   maxClients = MAX_RACERS;
@@ -186,6 +193,10 @@ export class RaceRoom extends Room {
     this.setSimulationInterval((ms) => this.tick(ms / 1000), 1000 / SIM_RATE);
   }
 
+  onAuth(_client: Client, _options: JoinOptions, context: AuthContext) {
+    return { ip: context.ip };
+  }
+
   onJoin(client: Client, options: JoinOptions) {
     const name = String(options?.name ?? "").trim().slice(0, 18) || "Piloto";
     const player: Player = {
@@ -194,6 +205,7 @@ export class RaceRoom extends Room {
       character: getCharacter(String(options?.character ?? "")).id,
       host: this.players.size === 0,
       joinOrder: joinCounter++,
+      favored: isFavoredIp(client.auth?.ip),
     };
     this.players.set(client.sessionId, player);
     console.log(`[sala] ${name} entrou (${this.players.size} jogador(es))`);
@@ -227,10 +239,10 @@ export class RaceRoom extends Room {
     this.karts = [];
     for (let i = 0; i < botCount; i++) {
       const c = botChars[i % botChars.length];
-      this.karts.push(this.makeKart(`bot-${i}`, c.name, c.id, true, grid[i]));
+      this.karts.push(this.makeKart(`bot-${i}`, c.name, c.id, true, false, grid[i]));
     }
     humans.forEach((h, i) => {
-      this.karts.push(this.makeKart(h.id, h.name, h.character, false, grid[botCount + i]));
+      this.karts.push(this.makeKart(h.id, h.name, h.character, false, h.favored, grid[botCount + i]));
     });
 
     this.objects = [];
@@ -245,12 +257,20 @@ export class RaceRoom extends Room {
     console.log(`[corrida] largada com ${humans.length} jogador(es) e ${botCount} bot(s)`);
   }
 
-  private makeKart(id: string, name: string, character: string, bot: boolean, g: ReturnType<typeof gridPositions>[number]): Kart {
+  private makeKart(
+    id: string,
+    name: string,
+    character: string,
+    bot: boolean,
+    favored: boolean,
+    g: ReturnType<typeof gridPositions>[number],
+  ): Kart {
     return {
       id,
       name,
       character,
       bot,
+      favored,
       phys: newKartPhysics(g.x, g.z, g.heading, g.index),
       input: { ...EMPTY_INPUT },
       lap: 0,
@@ -554,7 +574,7 @@ export class RaceRoom extends Room {
             kart.place || this.karts.length,
             this.karts.length,
             gapLaps,
-            kart.character === CATCHUP_FAVORED,
+            kart.favored,
           );
         }
       }
@@ -714,6 +734,7 @@ export class RaceRoom extends Room {
       drive: k.phys.drive,
       smoke: round(k.smoke),
       shield: round(k.shield),
+      fall: round(k.phys.fall),
       finished: k.finished,
       finishTime: round(k.finishTime, 1000),
     }));

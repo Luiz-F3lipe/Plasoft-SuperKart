@@ -612,12 +612,25 @@ function onSnapshot(s: Snapshot) {
   // quem manda é o servidor, então corrige mais forte para não acumular diferença e "pular".
   const touching = performance.now() - lastContactAt < 300;
   const blend = touching ? 0.4 : 0.15;
+  // Caiu no rio no servidor (a predição achou que dava para pular): afunda junto
+  if (mine.fall > 0 && local.fall <= 0) {
+    Object.assign(local, { x: mine.x, z: mine.z, y: mine.y, heading: mine.heading, fall: mine.fall });
+    Object.assign(local, { speed: 0, slip: 0, vy: 0, air: false, boost: 0, pushX: 0, pushZ: 0 });
+    local.trackIndex = queryTrack(track, mine.x, mine.z, local.trackIndex, 80).index;
+    return;
+  }
+  if (mine.fall > 0) return; // afundando: o resgate acontece igual nos dois lados
   if (err > 6) {
     local.x = ex;
     local.z = ez;
     local.heading = eh;
     local.speed = mine.speed;
     local.slip = mine.slip;
+    // A predição caiu no rio e o servidor não (ou vice-versa): segue o servidor
+    local.fall = 0;
+    local.y = mine.y;
+    local.vy = 0;
+    local.air = false;
     // Busca perto de onde a predição estava: no cruzamento do 8 a busca global poderia
     // escolher o outro andar (ponte × embaixo dela)
     local.trackIndex = queryTrack(track, ex, ez, local.trackIndex, 80).index;
@@ -671,6 +684,9 @@ function predictContacts(me: KartPhysics, s: Snapshot, now: number) {
       slip: k.slip,
       drive: k.drive,
       y: k.y,
+      vy: 0,
+      air: false,
+      fall: k.fall,
     };
     if (resolveKartContact(me, other, false)) lastContactAt = now;
   }
@@ -828,6 +844,8 @@ function interpolatedKart(id: string, renderT: number): KartSnap | null {
   if (!ka) return null;
   const kb = b?.s.karts.find((k) => k.id === id);
   if (!b || !kb) return ka;
+  // Resgate do rio: o kart reaparece do outro lado do buraco (não desliza até lá)
+  if (ka.fall > 0 && kb.fall <= 0) return renderT - a.t > (b.t - a.t) / 2 ? kb : ka;
   const f = Math.min(1, Math.max(0, (renderT - a.t) / (b.t - a.t || 1)));
   return {
     ...kb,
@@ -1340,17 +1358,17 @@ function frame() {
     const renderT = now - INTERP_DELAY;
     const mmKarts: { x: number; z: number; character: string; me: boolean }[] = [];
     for (const [id, view] of kartViews) {
-      let x: number, y: number, z: number, heading: number, speed: number, spin: number, boost: number, steer: number, smoke: number, shield: number;
+      let x: number, y: number, z: number, heading: number, speed: number, spin: number, boost: number, steer: number, smoke: number, shield: number, fall: number;
       const isMe = id === myId && local && !mine?.finished;
       if (isMe && local) {
-        ({ x, y, z, heading, speed, spin, boost } = local);
+        ({ x, y, z, heading, speed, spin, boost, fall } = local);
         steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
         smoke = mine?.smoke ?? 0;
         shield = mine?.shield ?? 0;
       } else {
         const k = interpolatedKart(id, renderT);
         if (!k) continue;
-        ({ x, y, z, heading, speed, spin, boost, smoke, shield } = k);
+        ({ x, y, z, heading, speed, spin, boost, smoke, shield, fall } = k);
         steer = 0;
       }
       view.root.position.set(x, y, z);
@@ -1369,7 +1387,13 @@ function frame() {
       // Atravessando o rio: espirra água. Trecho da pista de cada kart (busca perto do último)
       if (isMe && local) m.index = local.trackIndex;
       else m.index = m.index < 0 ? nearestIndex(track, x, z) : queryTrack(track, x, z, m.index, 40).index;
-      const wet = Math.abs(speed) > 3 && inWater(track, m.index);
+      // Caiu da ponte quebrada: tchibum no Itajaí-Açu
+      if (fall > 0 && m.fall <= 0) {
+        playSfx("splash", { pos: { x, z }, volume: isMe ? 1 : 0.6 });
+        if (isMe) banner("🌊 Caiu no Itajaí-Açu! A capivara te puxa…", 1500);
+      }
+      m.fall = fall;
+      const wet = fall > 0 || (Math.abs(speed) > 3 && inWater(track, m.index));
       view.splash.visible = wet;
       if (wet) animateSplash(view.splash, elapsed, Math.min(1, Math.abs(speed) / 20));
       if (dt > 0) {

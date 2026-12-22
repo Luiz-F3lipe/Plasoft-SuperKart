@@ -61,6 +61,8 @@ export interface KartSnap {
   smoke: number;
   /** Camisinha (escudo) vestida (s restantes; 0 = sem escudo). */
   shield: number;
+  /** Caiu no rio pela ponte quebrada (s até o resgate; 0 = não caiu). */
+  fall: number;
   finished: boolean;
   finishTime: number;
 }
