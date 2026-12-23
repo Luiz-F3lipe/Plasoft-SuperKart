@@ -85,6 +85,8 @@ export interface PlayerInfo {
   host: boolean;
   /** Está na corrida atual (false = entrou no meio e está assistindo). */
   racing: boolean;
+  /** Corridas vencidas (1º lugar geral) desde que entrou na sala. */
+  wins: number;
 }
 
 export interface Snapshot {

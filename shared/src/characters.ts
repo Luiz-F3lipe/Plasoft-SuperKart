@@ -38,8 +38,11 @@ export type OutfitStyle = "camiseta" | "camisa" | "jaqueta" | "cueca" | "gorila"
  * - hamburguer: hambúrguer com rodas de anel de cebola (meme do Zela)
  * - milho: espiga de milho verde com rodas de rodela de milho (meme do José)
  * - batido: hatch velho todo batido, sem teto (meme do Felipão)
+ * - viatura: viatura de polícia sem teto, cheia de garrafa de pinga (meme do Mateus)
+ * - motinha: scooter pequena demais para o piloto, arriada e de pneu murcho (meme do Murilo)
+ * - ricaco: conversível de luxo transbordando dinheiro (meme do Vorcaro)
  */
-export type VehicleStyle = "kart" | "jetski" | "privada" | "hamburguer" | "milho" | "batido";
+export type VehicleStyle = "kart" | "jetski" | "privada" | "hamburguer" | "milho" | "batido" | "viatura" | "motinha" | "ricaco";
 
 export interface CharacterLook {
   skin: string;
@@ -276,6 +279,82 @@ export const CHARACTERS: CharacterDef[] = [
       outfit: { style: "camiseta", color: "#56653a", detail: "#f2f2f2", pants: "#1a1a1a" },
       // Óculos espelhados azuis
       sunglasses: "#1e6fd9",
+    },
+  },
+  {
+    id: "mateus",
+    name: "Mateus",
+    kartColor: "#1f3a8a",
+    accentColor: "#f4f4f4",
+    number: 8,
+    // Meme: foi preso por dirigir bêbado
+    vehicle: "viatura",
+    look: {
+      skin: "#e6b896",
+      hair: "#2a1a12",
+      hairStyle: "curto",
+      beard: "curta",
+      eyes: "sorrindo",
+      iris: "#3a2516",
+      brows: 1.2,
+      mouth: "sorrisao",
+      nose: 1.15,
+      head: { w: 1.02, h: 1.05, d: 1 },
+      // Bochecha vermelha de quem bebeu
+      cheeks: true,
+      build: 1.05,
+      // Uniforme laranja de presidiário, com a plaquinha no peito
+      outfit: { style: "camiseta", color: "#f26a1b", detail: "#f2f2f2", pants: "#d95a12" },
+    },
+  },
+  {
+    id: "murilo",
+    name: "Murilo",
+    kartColor: "#0f9b8e",
+    accentColor: "#f4f4f4",
+    number: 9,
+    // Meme: grandão demais para a motinha
+    vehicle: "motinha",
+    look: {
+      skin: "#e2b391",
+      hair: "#1d1511",
+      hairStyle: "degrade",
+      beard: "nenhuma",
+      eyes: "aberto",
+      iris: "#3a2516",
+      brows: 1.3,
+      mouth: "sorriso",
+      nose: 1.05,
+      head: { w: 1.05, h: 1.04, d: 1 },
+      cheeks: false,
+      build: 1.45,
+      outfit: { style: "camiseta", color: "#e9e9ec", detail: "#0f9b8e", pants: "#2f4a73" },
+    },
+  },
+  {
+    id: "vorcaro",
+    name: "Vorcaro",
+    kartColor: "#14532d",
+    accentColor: "#d4a72c",
+    number: 10,
+    // Meme: é a cara do banqueiro Vorcaro
+    vehicle: "ricaco",
+    look: {
+      skin: "#ecc3a4",
+      hair: "#1e1511",
+      hairStyle: "liso-curto",
+      beard: "curta",
+      beardColor: "#4a382c",
+      eyes: "aberto",
+      iris: "#3a2516",
+      brows: 1.3,
+      mouth: "sorriso",
+      nose: 1.05,
+      head: { w: 1, h: 1.06, d: 1 },
+      cheeks: false,
+      build: 1.05,
+      // Paletó azul-marinho com camisa branca
+      outfit: { style: "jaqueta", color: "#1a2238", detail: "#f7f7f7", pants: "#1a2238" },
     },
   },
 ];

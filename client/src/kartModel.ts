@@ -7,7 +7,7 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { getCharacter, type CharacterDef } from "@plasoft/shared";
 import { buildDriver } from "./caricature";
 import { findAnimated, mergeStatic } from "./optimize";
-import { buildBurger, buildCorn, buildJetski, buildToilet, buildWreck, type VehicleParts } from "./vehicles";
+import { buildBurger, buildCorn, buildJetski, buildMoneyCar, buildPoliceCar, buildScooter, buildToilet, buildWreck, type VehicleParts } from "./vehicles";
 
 export interface KartView {
   root: THREE.Group;
@@ -230,7 +230,7 @@ export const DRIVER_SCALE = 0.85;
 /** Veículo do piloto: kart padrão ou um dos veículos de meme. */
 export function buildVehicle(ch: CharacterDef): VehicleParts {
   if (ch.vehicle === "kart") return standardVehicle(ch);
-  const builders = { jetski: buildJetski, privada: buildToilet, hamburguer: buildBurger, milho: buildCorn, batido: buildWreck };
+  const builders = { jetski: buildJetski, privada: buildToilet, hamburguer: buildBurger, milho: buildCorn, batido: buildWreck, viatura: buildPoliceCar, motinha: buildScooter, ricaco: buildMoneyCar };
   const parts = builders[ch.vehicle](ch);
   return normalizeSize(parts, ch);
 }

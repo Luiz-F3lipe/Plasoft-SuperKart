@@ -56,6 +56,8 @@ interface Player {
   character: string;
   host: boolean;
   joinOrder: number;
+  /** Vitórias desde que entrou na sala (some quando ele sai). */
+  wins: number;
   ip: string | undefined;
 }
 
@@ -212,6 +214,7 @@ export class RaceRoom extends Room {
       character: getCharacter(String(options?.character ?? "")).id,
       host: this.players.size === 0,
       joinOrder: joinCounter++,
+      wins: 0,
       ip: client.auth?.ip,
     };
     this.players.set(client.sessionId, player);
@@ -685,6 +688,8 @@ export class RaceRoom extends Room {
       kart.finished = true;
       kart.finishTime = this.raceTime;
       kart.place = ++this.finishCount;
+      const player = this.players.get(kart.id); // bots não estão em players
+      if (player && kart.place === 1) player.wins++;
       if (!kart.bot && this.firstHumanFinish < 0) this.firstHumanFinish = this.raceTime;
       this.emit({ type: "finish", kartId: kart.id });
     } else if (delta < -n / 2 && kart.lap > 1) {
@@ -719,7 +724,7 @@ export class RaceRoom extends Room {
   private snapshot(): Snapshot {
     const players: PlayerInfo[] = [...this.players.values()]
       .sort((a, b) => a.joinOrder - b.joinOrder)
-      .map((p) => ({ id: p.id, name: p.name, character: p.character, host: p.host, racing: !!this.kartOf(p.id) }));
+      .map((p) => ({ id: p.id, name: p.name, character: p.character, host: p.host, racing: !!this.kartOf(p.id), wins: p.wins }));
     const karts: KartSnap[] = this.karts.map((k) => ({
       id: k.id,
       name: k.name,

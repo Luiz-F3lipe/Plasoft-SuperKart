@@ -365,6 +365,7 @@ $("back-lobby").onclick = () => room?.send("backToLobby");
 $("lan-url").textContent = location.host;
 
 let lobbyKey = "";
+let leaderboardRows = "";
 
 function pickInLobby(id: string) {
   selectedChar = id;
@@ -377,6 +378,20 @@ function pickInLobby(id: string) {
     if (me) me.character = id;
     renderLobby(latest);
   }
+}
+
+/** Placar da sala (lobby e resultado): só jogadores, por número de vitórias. Empate = mesma colocação. */
+function renderLeaderboard(s: Snapshot) {
+  const rows = [...s.players]
+    .sort((a, b) => b.wins - a.wins)
+    .map((p) => {
+      const pos = 1 + s.players.filter((o) => o.wins > p.wins).length;
+      return `<tr class="${p.id === myId ? "me" : ""}"><td>${pos}º</td><td>${escapeHtml(p.name)}</td><td>${p.wins} ${p.wins === 1 ? "vitória" : "vitórias"}</td></tr>`;
+    })
+    .join("");
+  if (rows === leaderboardRows) return;
+  leaderboardRows = rows;
+  for (const table of document.querySelectorAll(".leaderboard")) table.innerHTML = rows;
 }
 
 function renderLobby(s: Snapshot) {
@@ -587,6 +602,7 @@ function onSnapshot(s: Snapshot) {
   }
   if (s.phase === "lobby") renderLobby(s);
   if (s.phase === "results") renderResults(s);
+  if (s.phase === "lobby" || s.phase === "results") renderLeaderboard(s);
 
   syncKartViews(s);
 

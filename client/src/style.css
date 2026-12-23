@@ -64,9 +64,11 @@ h2 { margin-top: 0; }
 kbd { background: #fff; color: #111; border-radius: 4px; padding: 0 5px; font-family: inherit; font-weight: bold; }
 .spectating { position: absolute; bottom: 30%; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.6); padding: 10px 18px; border-radius: 10px; text-shadow: none; }
 
-#results-table { margin: 0 auto 14px; border-collapse: collapse; min-width: 60%; }
-#results-table td { padding: 6px 14px; border-bottom: 1px solid #eee; text-align: left; }
-#results-table tr.me td { background: #fff6cc; font-weight: bold; }
+#results-table, .leaderboard { margin: 0 auto 14px; border-collapse: collapse; min-width: 60%; }
+#results-table td, .leaderboard td { padding: 6px 14px; border-bottom: 1px solid #eee; text-align: left; }
+#results-table tr.me td, .leaderboard tr.me td { background: #fff6cc; font-weight: bold; }
+.leaderboard td:last-child { text-align: right; }
+.board-title { margin: 12px 0 6px; font-size: 17px; }
 
 /* Lobby: troca de piloto */
 .characters.compact { gap: 8px; }

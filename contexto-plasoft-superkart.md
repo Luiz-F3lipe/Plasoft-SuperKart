@@ -155,6 +155,9 @@ Pendências:
   - Zela: **hambúrguer** com rodas de anel de cebola e bandeirinha "X-ZELA". O Zela está gordinho (barrigão e papada).
   - Frantchelle: kart padrão, **vestido de gorila**. O apelido "gorilão" vem de ele ser alto e peludo. Usa uma fantasia peluda com o rosto à mostra no capuz e a máscara levantada na cabeça (roupa `"gorila"`).
   - Luiz Felipe: kart padrão.
+  - Mateus (23/12/2026): **viatura** de polícia sem teto, com giroflex piscando e garrafas de pinga espalhadas (meme de ter sido preso por dirigir bêbado). Usa uniforme laranja de presidiário.
+  - Murilo (23/12/2026): **motinha** pequena demais para ele, com pneu traseiro murcho, escapamento raspando no chão e placa "BUNDUDO A BORDO".
+  - Vorcaro (23/12/2026): **conversível de luxo** verde e dourado cheio de dinheiro, com notas voando (ele é a cara do banqueiro). Usa paletó.
 - Opções novas em `look`: `belly`, `doubleChin`, `pantsDown` e roupas `"cueca"` e `"gorila"`.
 - Tamanho visual: `normalizeSize` (em `client/src/kartModel.ts`) mede cada veículo de meme e ajusta a escala para ocupar a mesma área do kart padrão (no máximo 2,7 × 3,9 m). A caixa de colisão e o raio de acerto dos itens são iguais para todos.
 - Câmera de perseguição mais alta (`CHASE_CAMERA`): 5,2 m de altura, 8,2 m atrás, olhando 9 m à frente. Os bonecos não tapam mais a pista.
