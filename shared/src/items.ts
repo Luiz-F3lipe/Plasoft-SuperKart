@@ -47,6 +47,8 @@ export const ITEM_TUNING = {
   hitSpin: 1.2,
   /** Duração do turbo do café (s). */
   boostTime: 2.6,
+  /** Duração do café para o jogador favorecido (IP 70 com o personagem Luiz Felipe). */
+  favoredBoostTime: 3.6,
   /** Raio de colisão de cada objeto na pista (do tamanho do desenho). */
   objectRadius: { bola: 0.75, banana: 0.8, trello: 0.95, consolo: 1.0 } as Record<WorldObjectType, number>,
   /** Distância do centro do kart onde o item nasce (fora da caixa do kart). */
@@ -86,18 +88,33 @@ export function rollItem(position: number, racers: number, gapLaps = 0, favored 
   const far = leader ? 0 : Math.min(1, Math.max(0, (gapLaps - from) / span)) * mult;
   const cafe = leader ? 0.011 : (0.35 + 0.6 * behind + 0.8 * far) * (favored ? 2.5 : 1);
   // Favorecido: mais task, bola e consolo; na frente vem mais bola do que banana
-  const [attack, bola, banana] = favored ? [2, 0.6, 0.5] : [1, 0.33, 1];
+  const [attack, bolaBase, banana] = favored ? [2, 0.6, 0.25] : [1, 0.33, 1];
+  let trello = leader ? 0 : (0.08 + 0.18 * behind + 0.4 * far) * attack;
+  let bola = bolaBase;
+  // Favorecido em 2º: bola e task dividem a mesma chance (a soma das duas não muda)
+  if (favored && position === 2) bola = trello = (bola + trello) / 2;
+  const consolo = leader ? 0 : (0.01 + 0.04 * behind + 0.12 * far) * attack * 1.5;
+  let bananaP = last ? 0 : Math.max(0.03, 0.52 - 0.5 * behind) * banana;
+  let camisinha = 0.12;
+  // Favorecido líder: camisinha vem um pouco mais que banana (troca as duas)
+  if (favored && leader) [bananaP, camisinha] = [camisinha, bananaP];
   const table: [ItemType, number][] = [
     ["cafe", cafe],
     ["narguile", leader ? 0 : 0.02 + 0.06 * behind],
-    ["trello", leader ? 0 : (0.08 + 0.18 * behind + 0.4 * far) * attack],
+    ["trello", trello],
     ["bola", bola],
-    ["banana", last ? 0 : Math.max(0.03, 0.52 - 0.5 * behind) * banana],
-    ["camisinha", 0.12],
+    ["banana", bananaP],
+    ["camisinha", camisinha],
     // Raro: o consolo pune o líder, então só aparece de vez em quando (mais para quem está longe)
-    ["consolo", leader ? 0 : (0.01 + 0.04 * behind + 0.12 * far) * attack * 1.5],
+    ["consolo", consolo],
   ];
   const total = table.reduce((t, [, p]) => t + p, 0);
+  // Favorecido: café no máximo 45%; o que passar vai, em partes iguais, para task, bola e consolo
+  const excess = favored ? Math.max(0, cafe - 0.45 * total) : 0;
+  for (const row of table) {
+    if (row[0] === "cafe") row[1] -= excess;
+    else if (row[0] === "trello" || row[0] === "bola" || row[0] === "consolo") row[1] += excess / 3;
+  }
   let r = Math.random() * total;
   for (const [item, p] of table) {
     if ((r -= p) < 0) return item;

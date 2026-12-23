@@ -1,3 +1,4 @@
+import { networkInterfaces } from "node:os";
 import { Room, type AuthContext, type Client } from "@colyseus/core";
 import {
   buildTrack,
@@ -55,7 +56,7 @@ interface Player {
   character: string;
   host: boolean;
   joinOrder: number;
-  favored: boolean;
+  ip: string | undefined;
 }
 
 export interface Kart {
@@ -108,9 +109,15 @@ interface WorldObject {
 let joinCounter = 0;
 
 const CATCHUP_FAVORED_IP = "192.168.15.70";
+const CATCHUP_FAVORED_CHARACTER = "luiz-felipe";
 
 function isFavoredIp(ip: string | undefined): boolean {
-  return ip?.replace(/^::ffff:/, "") === CATCHUP_FAVORED_IP;
+  const addr = ip?.replace(/^::ffff:/, "");
+  // Aberto por localhost: quem joga está no próprio PC do servidor, então vale o IP dele na rede
+  if (addr === "127.0.0.1" || addr === "::1") {
+    return Object.values(networkInterfaces()).some((list) => list?.some((i) => i.address === CATCHUP_FAVORED_IP));
+  }
+  return addr === CATCHUP_FAVORED_IP;
 }
 
 export class RaceRoom extends Room {
@@ -205,7 +212,7 @@ export class RaceRoom extends Room {
       character: getCharacter(String(options?.character ?? "")).id,
       host: this.players.size === 0,
       joinOrder: joinCounter++,
-      favored: isFavoredIp(client.auth?.ip),
+      ip: client.auth?.ip,
     };
     this.players.set(client.sessionId, player);
     console.log(`[sala] ${name} entrou (${this.players.size} jogador(es))`);
@@ -242,7 +249,9 @@ export class RaceRoom extends Room {
       this.karts.push(this.makeKart(`bot-${i}`, c.name, c.id, true, false, grid[i]));
     }
     humans.forEach((h, i) => {
-      this.karts.push(this.makeKart(h.id, h.name, h.character, false, h.favored, grid[botCount + i]));
+      // Conferido na largada: o personagem pode mudar no lobby
+      const favored = isFavoredIp(h.ip) && h.character === CATCHUP_FAVORED_CHARACTER;
+      this.karts.push(this.makeKart(h.id, h.name, h.character, false, favored, grid[botCount + i]));
     });
 
     this.objects = [];
@@ -317,7 +326,7 @@ export class RaceRoom extends Room {
     if (item === "camisinha") {
       kart.shield = ITEM_TUNING.shieldTime;
     } else if (item === "cafe") {
-      k.boost = ITEM_TUNING.boostTime;
+      k.boost = kart.favored ? ITEM_TUNING.favoredBoostTime : ITEM_TUNING.boostTime;
       k.speed = Math.max(k.speed, PHYS.maxSpeed);
     } else if (item === "trello" || item === "consolo") {
       const consolo = item === "consolo";
